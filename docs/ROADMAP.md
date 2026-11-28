@@ -1,7 +1,7 @@
 # Roadmap
 
 **Status:** all phases are done. 1.0.0, the first official version, was
-published on 2026-11-07; the latest release is 1.0.2 (2026-11-08). See
+published on 2026-11-07; the latest release is 1.0.3 (2026-11-14). See
 `docs/release-notes/`. This file stays as the record of how 1.0 was built.
 
 Each phase ended with a review by the owner before the next one started.

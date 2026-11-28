@@ -10,8 +10,8 @@ three PcNinja tools:
 ## Status
 
 Released. The latest version is
-[1.0.2](https://github.com/JavierTorresFelendler/WinTool-by-PcNinja/releases/latest)
-(2026-11-08); 1.0.0 was the first official version (2026-11-07). The three
+[1.0.3](https://github.com/JavierTorresFelendler/WinTool-by-PcNinja/releases/latest)
+(2026-11-14); 1.0.0 was the first official version (2026-11-07). The three
 original tools keep their own repositories and release lines (D-005).
 
 ## Download

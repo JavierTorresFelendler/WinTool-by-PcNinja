@@ -36,6 +36,8 @@ New-Item -ItemType Directory -Path $programFiles | Out-Null
 try {
     $gateCopy=Join-Path $base 'Issue29-Gate.ps1'
     Copy-Item -LiteralPath $gatePath -Destination $gateCopy
+    $gateBytes=[IO.File]::ReadAllBytes($gatePath)
+    $gateSha=Get-BytesSha256 $gateBytes
     $payload="pinned product bytes`r`n"
     $helperText="throw 'The contract fixture helper must never run.'`r`n"
     $expected=@('A/one.bin','Issue29-Launch.ps1','SHA256SUMS.txt')
@@ -62,7 +64,7 @@ try {
     function Get-KitFolders {return @(Get-ChildItem -LiteralPath $programFiles -Directory | Select-Object -ExpandProperty Name)}
     function Install-Good {
         $zip=New-TestZip (Get-GoodEntries)
-        return (Install-Kit $zip (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash $manifestSha $gateCopy $programFiles $expected $pins).Root
+        return (Install-Kit $zip (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash $manifestSha $gateBytes $gateSha $programFiles $expected $pins).Root
     }
     $started=New-Object 'Collections.Generic.List[string]'
     $starter={param($helper,$arguments) $started.Add($helper);return 0}.GetNewClosure()
@@ -82,7 +84,7 @@ try {
     if(-not $acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544') {throw 'Kit root is not protected and owned by Administrators.'};$count++
     $users=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) | Where-Object {$_.IdentityReference.Value -eq 'S-1-5-32-545'})
     if($users.Count -ne 1 -or ([int64]$users[0].FileSystemRights -band $script:WriteMask) -ne 0) {throw 'Users must have read and execute only.'};$count++
-    if((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'Gate\Issue29-Gate.ps1')).Hash -cne (Get-FileHash -Algorithm SHA256 -LiteralPath $gatePath).Hash) {throw 'Gate copy differs.'};$count++
+    if((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'Gate\Issue29-Gate.ps1')).Hash -cne $gateSha) {throw 'Gate copy differs from GateSha256.'};$count++
     foreach($phase in $elevatedPhases) {
         $arguments=Get-PhaseArguments $phase $manifestSha 'clean snapshot (1)' 'tester'
         if((Invoke-GatedPhase $phase $root $manifestSha $arguments $true $programFiles $expected $pins $starter) -ne 0) {throw 'Starter result lost.'}
@@ -97,9 +99,15 @@ try {
     $foldersBefore=@(Get-KitFolders).Count
     $goodZip=New-TestZip (Get-GoodEntries)
     $goodZipSha=(Get-FileHash -Algorithm SHA256 -LiteralPath $goodZip).Hash
-    Expect-Refusal 'Wrong ZIP digest' {Install-Kit $goodZip ('0'*64) $manifestSha $gateCopy $programFiles $expected $pins} 'ZIP does not match'
-    Expect-Refusal 'Malformed ZIP digest' {Install-Kit $goodZip 'abc' $manifestSha $gateCopy $programFiles $expected $pins} '64-character'
-    Expect-Refusal 'Wrong manifest digest' {Install-Kit $goodZip $goodZipSha ('0'*64) $gateCopy $programFiles $expected $pins} 'manifest digest'
+    Expect-Refusal 'Wrong ZIP digest' {Install-Kit $goodZip ('0'*64) $manifestSha $gateBytes $gateSha $programFiles $expected $pins} 'ZIP does not match'
+    Expect-Refusal 'Malformed ZIP digest' {Install-Kit $goodZip 'abc' $manifestSha $gateBytes $gateSha $programFiles $expected $pins} '64-character'
+    Expect-Refusal 'Wrong manifest digest' {Install-Kit $goodZip $goodZipSha ('0'*64) $gateBytes $gateSha $programFiles $expected $pins} 'manifest digest'
+    # Gate bytes that differ from GateSha256 are refused before the ZIP is read or anything is created.
+    $changedGate=[byte[]]($gateBytes+[byte]0x20)
+    Expect-Refusal 'Changed gate bytes' {Install-Kit $goodZip $goodZipSha $manifestSha $changedGate $gateSha $programFiles $expected $pins} 'GateSha256'
+    Expect-Refusal 'Wrong GateSha256' {Install-Kit $goodZip $goodZipSha $manifestSha $gateBytes ('0'*64) $programFiles $expected $pins} 'GateSha256'
+    Expect-Refusal 'Malformed GateSha256' {Install-Kit $goodZip $goodZipSha $manifestSha $gateBytes 'abc' $programFiles $expected $pins} '64-character'
+    Expect-Refusal 'Missing gate bytes' {Install-Kit $goodZip $goodZipSha $manifestSha $null $gateSha $programFiles $expected $pins} 'GateSha256'
     $variants=@(
         @('Unexpected entry',(@(Get-GoodEntries)+,@('B/extra.bin','x')),'Unexpected archive entry'),
         @('Parent traversal',(@(Get-GoodEntries)+,@('../escape.bin','x')),'Unsafe archive entry'),
@@ -110,11 +118,11 @@ try {
     )
     foreach($variant in $variants) {
         $zip=New-TestZip $variant[1]
-        Expect-Refusal $variant[0] {Install-Kit $zip (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash $manifestSha $gateCopy $programFiles $expected $pins} $variant[2]
+        Expect-Refusal $variant[0] {Install-Kit $zip (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash $manifestSha $gateBytes $gateSha $programFiles $expected $pins} $variant[2]
     }
     $badPins=@{'A/one.bin'=('F'*64)}
     $zip=New-TestZip (Get-GoodEntries)
-    Expect-Refusal 'Product pin mismatch' {Install-Kit $zip (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash $manifestSha $gateCopy $programFiles $expected $badPins} 'Product pin mismatch'
+    Expect-Refusal 'Product pin mismatch' {Install-Kit $zip (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash $manifestSha $gateBytes $gateSha $programFiles $expected $badPins} 'Product pin mismatch'
     if(@(Get-KitFolders).Count -ne $foldersBefore) {throw 'A refused archive left a kit folder behind.'};$count++
 
     # Tampering after install: every phase, including Recover and StandardUser, refuses before the helper starts.
@@ -153,7 +161,77 @@ try {
     Expect-Refusal 'Snapshot label with a quote' {Get-PhaseArguments 'Prepare' $manifestSha 'a"b' 'tester'} 'SnapshotLabel'
     Expect-Refusal 'User name with a space' {Get-PhaseArguments 'Prepare' $manifestSha 'clean' 'a b'} 'StandardUserName'
 
-    # Real constants: twelve kit files, four shipped product pins, the plain EXE kept out of both.
+    # Bootstrap: the exact block from ISSUE-29-KIT.md, run in a child Windows PowerShell 5.1 with a fake
+    # Program Files. The stand-in gate only records that it ran; a refused digest must leave no trace.
+    $readme=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\..\docs\testing\ISSUE-29-KIT.md'))
+    $match=[regex]::Match($readme,'<!-- issue29-bootstrap:start -->\s*```powershell\r?\n(?<code>.*?)\r?\n\s*```\s*<!-- issue29-bootstrap:end -->','Singleline')
+    if(-not $match.Success) {throw 'Reviewed bootstrap block not found in ISSUE-29-KIT.md.'}
+    $bootstrap=$match.Groups['code'].Value
+    $bootPF=Join-Path $base 'BootProgramFiles';New-Item -ItemType Directory -Path $bootPF | Out-Null
+    $work=Join-Path $base 'Delivered';New-Item -ItemType Directory -Path $work | Out-Null
+    $standIn="Set-Content -LiteralPath `$env:ISSUE29_BOOT_MARKER -Value (@(`$PSCommandPath)+@(`$args)) -Encoding ASCII`r`nexit 0`r`n"
+    $standInPath=Join-Path $work 'Issue29-Gate.ps1'
+    [IO.File]::WriteAllText($standInPath,$standIn,[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllBytes((Join-Path $work 'Issue29-Kit.zip'),[byte[]](1,2,3))
+    $standInSha=Get-BytesSha256 ([IO.File]::ReadAllBytes($standInPath))
+    $marker=Join-Path $base 'boot-marker.txt'
+    function Invoke-Bootstrap([string]$digest) {
+        $file=Join-Path $base ('bootstrap-'+[Guid]::NewGuid().ToString('N')+'.ps1')
+        [IO.File]::WriteAllText($file,$bootstrap.Replace('<GateSha256>',$digest).Replace('<ZipSha256>',('A'*64)).Replace('<ManifestSha256>',$manifestSha),[Text.Encoding]::ASCII)
+        $info=New-Object Diagnostics.ProcessStartInfo((Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'))
+        $info.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+$file+'"'
+        $info.UseShellExecute=$false;$info.WorkingDirectory=$work
+        $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+        $info.EnvironmentVariables['ProgramFiles']=$bootPF
+        $info.EnvironmentVariables['ISSUE29_BOOT_MARKER']=$marker
+        $process=[Diagnostics.Process]::Start($info)
+        try {$text=$process.StandardOutput.ReadToEnd()+$process.StandardError.ReadToEnd();$process.WaitForExit();return [pscustomobject]@{Code=$process.ExitCode;Text=$text}} finally {$process.Dispose()}
+    }
+    function Expect-BootstrapRefusal([string]$label,[string]$digest,[string]$pattern) {
+        $result=Invoke-Bootstrap $digest
+        if($result.Code -eq 0) {throw ($label+': the bootstrap accepted an unverified gate.')}
+        if($result.Text -notmatch $pattern) {throw ($label+': refused for the wrong reason: '+$result.Text)}
+        if(Test-Path -LiteralPath $marker) {throw ($label+': gate code ran before its digest was verified.')}
+        if(@(Get-ChildItem -LiteralPath $bootPF -Force).Count) {throw ($label+': the bootstrap created a folder before verification.')}
+        $script:count++
+    }
+    Expect-BootstrapRefusal 'Bootstrap with a wrong GateSha256' ('0'*64) 'Gate digest mismatch'
+    Expect-BootstrapRefusal 'Bootstrap with the placeholder left in' '<GateSha256>' 'full GateSha256'
+    Expect-BootstrapRefusal 'Bootstrap with a truncated GateSha256' $standInSha.Substring(0,63) 'full GateSha256'
+    Add-Content -LiteralPath $standInPath -Value '# changed after the digest was published'
+    Expect-BootstrapRefusal 'Bootstrap with changed gate bytes' $standInSha 'Gate digest mismatch'
+    [IO.File]::WriteAllText($standInPath,$standIn,[Text.Encoding]::ASCII)
+    $result=Invoke-Bootstrap $standInSha.ToLowerInvariant()
+    if($result.Code -ne 0 -or -not (Test-Path -LiteralPath $marker)) {throw ('Bootstrap did not start the verified gate: '+$result.Text)};$count++
+    $recorded=@(Get-Content -LiteralPath $marker)
+    $boots=@(Get-ChildItem -LiteralPath $bootPF -Directory)
+    if($boots.Count -ne 1 -or $boots[0].Name -cnotmatch $script:BootPattern) {throw 'Bootstrap must create exactly one Boot folder.'};$count++
+    $bootGate=Join-Path $boots[0].FullName 'Issue29-Gate.ps1'
+    # Compare names, not full strings: the runner's temp path may be in 8.3 form.
+    if([IO.Path]::GetFileName($recorded[0]) -cne 'Issue29-Gate.ps1' -or [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($recorded[0])) -cne $boots[0].Name) {throw ('The bootstrap ran something other than its verified copy: '+$recorded[0])};$count++
+    if($recorded -cnotcontains '-GateSha256' -or $recorded -cnotcontains $standInSha.ToLowerInvariant() -or $recorded -cnotcontains 'Install') {throw 'Gate did not receive Install and GateSha256.'};$count++
+    if((Get-FileHash -Algorithm SHA256 -LiteralPath $bootGate).Hash -cne $standInSha) {throw 'Bootstrap copy differs from the verified bytes.'};$count++
+    Assert-ProtectedItem $boots[0].FullName $true
+    $bootUsers=@((Get-Acl -LiteralPath $boots[0].FullName).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) | Where-Object {$_.IdentityReference.Value -notin @('S-1-5-32-544','S-1-5-18')})
+    if($bootUsers.Count) {throw 'Bootstrap folder must be Administrators and SYSTEM only.'};$count++
+    # The gate's own re-check (defense in depth) accepts only that copy with matching bytes.
+    if((Get-BytesSha256 (Read-VerifiedGate $bootGate $standInSha $bootPF)) -cne $standInSha) {throw 'Verified gate bytes lost.'};$count++
+    Expect-Refusal 'Gate re-check with a wrong GateSha256' {Read-VerifiedGate $bootGate ('0'*64) $bootPF} 'GateSha256'
+    Expect-Refusal 'Gate run from the delivery folder' {Read-VerifiedGate $standInPath $standInSha $bootPF} 'bootstrap copy'
+    Expect-Refusal 'Gate run from another Program Files' {Read-VerifiedGate $bootGate $standInSha $programFiles} 'bootstrap copy'
+    [IO.File]::WriteAllText((Join-Path $boots[0].FullName 'extra.txt'),'x')
+    Expect-Refusal 'Extra file beside the bootstrap copy' {Read-VerifiedGate $bootGate $standInSha $bootPF} 'only the gate'
+    Remove-Item -LiteralPath (Join-Path $boots[0].FullName 'extra.txt') -Force
+    $original=[IO.File]::ReadAllBytes($bootGate)
+    [IO.File]::AppendAllText($bootGate,' ')
+    Expect-Refusal 'Bootstrap copy changed after verification' {Read-VerifiedGate $bootGate $standInSha $bootPF} 'GateSha256'
+    [IO.File]::WriteAllBytes($bootGate,$original)
+    $unsafe=Get-Acl -LiteralPath $boots[0].FullName
+    $unsafe.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545')),'Modify','ContainerInherit,ObjectInherit','None','Allow')))
+    Set-Acl -LiteralPath $boots[0].FullName -AclObject $unsafe
+    Expect-Refusal 'User-writable bootstrap folder' {Read-VerifiedGate $bootGate $standInSha $bootPF} 'non-administrator'
+
+    # Real constants: fourteen kit files, four shipped product pins, the plain EXE kept out of both.
     if($script:KitFiles.Count -ne 14 -or @($script:KitFiles | Where-Object {$_ -like 'Fixtures/*.exe'}).Count -ne 5 -or $script:ProductPins.Count -ne 4) {throw 'Gate kit list or product pins changed shape.'};$count++
     $helperText=[IO.File]::ReadAllText($helperPath)
     foreach($pin in $script:ProductPins.Values) {if($helperText.IndexOf($pin,[StringComparison]::OrdinalIgnoreCase) -lt 0) {throw ('Helper and gate pins disagree: '+$pin)}};$count++
@@ -166,6 +244,10 @@ try {
     if($guard -lt 0 -or $manifest -lt 0 -or $hash -lt 0 -or $load -lt 0 -or -not ($guard -lt $manifest -and $manifest -lt $hash -and $hash -lt $load)) {throw 'Helper must verify protection and manifest, hash Core bytes, then load those bytes.'};$count++
     if($helperText -match 'Add-Type\s+-Path' -or $helperText -match 'candidate\.PlainSha256\)' -or $helperText -match "Assert-Hash \`$installed \`$candidate") {throw 'Helper loads Core by path or trusts Candidate.json for the plain EXE.'};$count++
     if($helperText -match 'C:\\WinTool-Issue29') {throw 'Helper still accepts the unprotected extraction folder.'};$count++
+    $gateText=[IO.File]::ReadAllText($gatePath)
+    $read=$gateText.IndexOf('$gateBytes=Read-VerifiedGate $self $GateSha256 $programFiles')
+    $install=$gateText.IndexOf('$installed=Install-Kit $ZipPath $ZipSha256 $ManifestSha256 $gateBytes $GateSha256')
+    if($read -lt 0 -or $install -lt $read -or $gateText -match 'ReadAllBytes\(\$gateSource\)') {throw 'Install must verify the gate bytes, then pass those same bytes to Install-Kit.'};$count++
     $builderText=[IO.File]::ReadAllText($builderPath)
     if($builderText -notmatch "Join-Path \`$publish 'Issue29-Gate.ps1'" -or $builderText -match "Join-Path \`$output 'Issue29-Gate.ps1'") {throw 'The builder must deliver the gate beside the ZIP, never inside.'};$count++
 } finally {

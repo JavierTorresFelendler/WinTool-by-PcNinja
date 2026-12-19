@@ -15,28 +15,52 @@ Three digests are published on the reviewed pull request, not in the kit:
 `ZipSha256`, `ManifestSha256` and `GateSha256`. Copy `Issue29-Kit.zip` and
 `Issue29-Gate.ps1` to the VM **as two separate files** (for example on an ISO or a
 read-only share). No GitHub sign-in is needed inside the VM. Do not extract the ZIP
-yourself, and never run a script from inside it directly.
+yourself, never run a script from inside it, and never run the delivered gate
+directly: only the bootstrap below starts it, after checking its digest.
 
-1. **Administrator, elevated 64-bit Windows PowerShell 5.1.** Compare both files with
-   the published digests by eye before running anything:
+1. **Administrator, elevated 64-bit Windows PowerShell 5.1**, in the folder that holds
+   the two files. Paste this bootstrap and replace the three placeholders with the
+   full digests from the pull request. Paste the whole block at once; it runs as one
+   statement, so a failed check stops everything after it. It reads the gate **once** and compares those
+   bytes with `GateSha256` before any gate code runs. It writes the same bytes into a
+   new admin-only folder `C:\Program Files\PcNinja-Issue29-Boot-<id>` and starts only
+   that copy. A wrong, changed or truncated gate stops here, and nothing is created.
 
+   <!-- issue29-bootstrap:start -->
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\Issue29-Gate.ps1, .\Issue29-Kit.zip
+   & { # one block: any failed check stops every later step
+      $ErrorActionPreference='Stop'
+      $GateSha256='<GateSha256>'; $ZipSha256='<ZipSha256>'; $ManifestSha256='<ManifestSha256>'
+      if($PSVersionTable.PSEdition -ne 'Desktop' -or [IntPtr]::Size -ne 8) {throw 'Use 64-bit Windows PowerShell 5.1.'}
+      if($GateSha256 -notmatch '^[0-9A-Fa-f]{64}$') {throw 'Paste the full GateSha256. Nothing ran.'}
+      $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath '.\Issue29-Gate.ps1').ProviderPath)
+      $sha=[Security.Cryptography.SHA256]::Create()
+      try {$actual=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')} finally {$sha.Dispose()}
+      if($actual -cne $GateSha256.ToUpperInvariant()) {throw ('Gate digest mismatch ('+$actual+'). Nothing ran.')}
+      $acl=New-Object Security.AccessControl.DirectorySecurity
+      $acl.SetOwner([Security.Principal.SecurityIdentifier]'S-1-5-32-544'); $acl.SetAccessRuleProtection($true,$false)
+      foreach($sid in 'S-1-5-32-544','S-1-5-18') {$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule([Security.Principal.SecurityIdentifier]$sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}
+      $boot=Join-Path $env:ProgramFiles ('PcNinja-Issue29-Boot-'+[Guid]::NewGuid().ToString('N'))
+      [void][IO.Directory]::CreateDirectory($boot,$acl)
+      $gate=Join-Path $boot 'Issue29-Gate.ps1'
+      $out=New-Object IO.FileStream($gate,'CreateNew','Write','None'); try {$out.Write($bytes,0,$bytes.Length)} finally {$out.Dispose()}
+      & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $gate -Action Install -ConfirmDisposableVM -ConfirmReviewedKit -ZipPath (Resolve-Path -LiteralPath '.\Issue29-Kit.zip').ProviderPath -ZipSha256 $ZipSha256 -ManifestSha256 $ManifestSha256 -GateSha256 $GateSha256
+      if($LASTEXITCODE -ne 0) {throw 'The gate refused the kit. Stop and restore the snapshot.'}
+   }
    ```
+   <!-- issue29-bootstrap:end -->
 
-2. Install through the gate. It hashes the ZIP bytes, refuses any unexpected, missing,
-   absolute, `..` or duplicate entry, creates a new
+2. The bootstrap copy is the gate. It refuses to install unless it is running from
+   that admin-only folder, the folder holds only the gate, and the bytes it reads
+   again still equal `GateSha256`. It hashes the ZIP bytes and refuses any
+   unexpected, missing, absolute, `..` or duplicate entry. It then creates a new
    `C:\Program Files\PcNinja-Issue29-Kit-<id>` folder that is protected from creation
    (owner Administrators; Administrators and SYSTEM full control; Users read and
-   execute only; no inheritance), extracts those same bytes into `Kit\`, copies
-   itself to `Gate\`, and verifies the result:
-
-   ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Issue29-Gate.ps1 -Action Install -ConfirmDisposableVM -ConfirmReviewedKit -ZipPath .\Issue29-Kit.zip -ZipSha256 <ZipSha256> -ManifestSha256 <ManifestSha256>
-   ```
-
-   It prints the kit folder and the SHA-256 of its gate copy, which must equal
-   `GateSha256`. From now on use only that gate copy (`<kit>\Gate\Issue29-Gate.ps1`).
+   execute only; no inheritance), extracts those same bytes into `Kit\`, and writes
+   the verified gate bytes to `Gate\`. Install succeeds only if the gate copy, read
+   back from disk, equals `GateSha256` and the whole tree verifies. From now on use
+   only that copy (`<kit>\Gate\Issue29-Gate.ps1`). The bootstrap folder is
+   admin-only and can stay until the snapshot is restored.
 
 Before **every** phase, including Recover, the gate re-verifies the protected copy:
 folder location and name, owners, that no non-administrator can write anything, no

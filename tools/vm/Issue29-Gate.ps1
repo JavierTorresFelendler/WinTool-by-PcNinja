@@ -5,15 +5,17 @@ param(
     [string]$ZipPath,
     [string]$ZipSha256,
     [string]$ManifestSha256,
+    [string]$GateSha256,
     [switch]$ConfirmDisposableVM,
     [switch]$ConfirmReviewedKit,
     [string]$SnapshotLabel,
     [string]$StandardUserName
 )
 # Issue #29 kit gate (B1). It is the trust anchor and is delivered BESIDE the kit ZIP, never inside it.
-# Before its first run, the owner compares this file's SHA-256 and the ZIP's SHA-256 with the values
-# published on the reviewed pull request. The gate then:
-#   Install: hashes the ZIP bytes, extracts exactly the expected entries from those same bytes into a
+# It is never run from where it was delivered. The reviewed bootstrap in ISSUE-29-KIT.md reads it once,
+# compares those bytes with the published GateSha256 before any gate code runs, writes the same bytes
+# into a new admin-only Program Files folder, and starts that copy. The gate then:
+#   Install: re-checks its own copy and GateSha256, hashes the ZIP bytes, extracts exactly the expected entries from those same bytes into a
 #            fresh folder under Program Files that is protected from creation, and verifies it.
 #   Run:     re-verifies the protected copy (ownership, ACLs, no links, exact file set, manifest digest,
 #            product pins) immediately before every phase, then starts the helper from that copy.
@@ -25,6 +27,7 @@ $script:AdminSid='S-1-5-32-544'
 $script:SystemSid='S-1-5-18'
 $script:UsersSid='S-1-5-32-545'
 $script:RootPattern='^PcNinja-Issue29-Kit-[0-9a-f]{32}$'
+$script:BootPattern='^PcNinja-Issue29-Boot-[0-9a-f]{32}$'
 $script:RootFolders=@('Evidence','Gate','Kit','State')
 $script:GateName='Issue29-Gate.ps1'
 # Every file the kit may contain. Anything else, or anything missing, is refused.
@@ -165,13 +168,31 @@ function Set-AdminOwner([string]$path,[bool]$directory) {
     if($directory) {$security=New-Object Security.AccessControl.DirectorySecurity;$security.SetOwner($admins);[IO.Directory]::SetAccessControl($path,$security)}
     else {$security=New-Object Security.AccessControl.FileSecurity;$security.SetOwner($admins);[IO.File]::SetAccessControl($path,$security)}
 }
-function Install-Kit([string]$zipPath,[string]$zipSha256,[string]$manifestSha256,[string]$gateSource,[string]$programFiles,[string[]]$expected,[hashtable]$pins) {
+# Defense in depth behind the bootstrap: Install runs only as the admin-only copy the bootstrap made,
+# and only if the bytes it reads now still equal the published GateSha256.
+function Read-VerifiedGate([string]$self,[string]$gateSha256,[string]$programFiles) {
+    $gateSha256=Assert-Sha256Text $gateSha256 'GateSha256'
+    $self=[IO.Path]::GetFullPath($self)
+    $boot=[IO.Path]::GetDirectoryName($self)
+    $parent=[IO.Path]::GetDirectoryName($boot)
+    if([IO.Path]::GetFileName($self) -cne $script:GateName -or [IO.Path]::GetFileName($boot) -cnotmatch $script:BootPattern -or
+        $parent -ine [IO.Path]::GetFullPath($programFiles).TrimEnd('\')) {throw 'Install runs only from the bootstrap copy in Program Files\PcNinja-Issue29-Boot-<id>. Use the reviewed bootstrap.'}
+    Assert-ProtectedItem $boot $true
+    Assert-ProtectedItem $self $false $false
+    $items=@(Get-ChildItem -LiteralPath $boot -Force)
+    if($items.Count -ne 1 -or $items[0].Name -cne $script:GateName) {throw 'The bootstrap folder must hold only the gate.'}
+    $bytes=[IO.File]::ReadAllBytes($self)
+    if((Get-BytesSha256 $bytes) -cne $gateSha256) {throw 'The gate does not match the published GateSha256. Nothing was installed.'}
+    return ,$bytes
+}
+function Install-Kit([string]$zipPath,[string]$zipSha256,[string]$manifestSha256,[byte[]]$gateBytes,[string]$gateSha256,[string]$programFiles,[string[]]$expected,[hashtable]$pins) {
     $zipSha256=Assert-Sha256Text $zipSha256 'ZipSha256'
     $null=Assert-Sha256Text $manifestSha256 'ManifestSha256'
+    $gateSha256=Assert-Sha256Text $gateSha256 'GateSha256'
+    if($null -eq $gateBytes -or (Get-BytesSha256 $gateBytes) -cne $gateSha256) {throw 'The gate bytes do not match the published GateSha256. Nothing was extracted.'}
     # Hash and extract the SAME bytes: the ZIP file is read once.
     $zipBytes=[IO.File]::ReadAllBytes($zipPath)
     if((Get-BytesSha256 $zipBytes) -cne $zipSha256) {throw 'The kit ZIP does not match the separately supplied digest. Nothing was extracted.'}
-    $gateBytes=[IO.File]::ReadAllBytes($gateSource)
     Add-Type -AssemblyName System.IO.Compression
     $archive=New-Object IO.Compression.ZipArchive((New-Object IO.MemoryStream(,$zipBytes)),[IO.Compression.ZipArchiveMode]::Read)
     try {
@@ -211,13 +232,17 @@ function Install-Kit([string]$zipPath,[string]$zipSha256,[string]$manifestSha256
             $out=New-Object IO.FileStream($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
             try {$out.Write($buffers[$name],0,$buffers[$name].Length)} finally {$out.Dispose()}
         }
-        [IO.File]::WriteAllBytes((Join-Path $root ('Gate\'+$script:GateName)),$gateBytes)
+        $out=New-Object IO.FileStream((Join-Path $root ('Gate\'+$script:GateName)),[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try {$out.Write($gateBytes,0,$gateBytes.Length)} finally {$out.Dispose()}
     } finally {$archive.Dispose()}
     $tree=Get-TreeEntries $root
     foreach($path in $tree.Directories) {Set-AdminOwner $path $true}
     foreach($path in $tree.Files) {Set-AdminOwner $path $false}
     $null=Assert-KitTree $root $manifestSha256 $expected $pins $programFiles
-    return [pscustomobject]@{Root=$root;GateSha256=(Get-BytesSha256 $gateBytes)}
+    # Success only if the installed gate copy, read back from disk, still equals the published digest.
+    $installedGate=Get-BytesSha256 ([IO.File]::ReadAllBytes((Join-Path $root ('Gate\'+$script:GateName))))
+    if($installedGate -cne $gateSha256) {throw ('The installed gate copy does not match GateSha256. Do not use '+$root+'.')}
+    return [pscustomobject]@{Root=$root;GateSha256=$installedGate}
 }
 function Get-PhaseArguments([string]$phase,[string]$manifestSha256,[string]$snapshotLabel,[string]$standardUserName) {
     $arguments=@('-Phase',$phase,'-ConfirmDisposableVM','-ConfirmReviewedKit','-ManifestSha256',(Assert-Sha256Text $manifestSha256 'ManifestSha256'))
@@ -240,16 +265,17 @@ if(-not $ConfirmDisposableVM -or -not $ConfirmReviewedKit) {throw 'Disposable VM
 if($PSVersionTable.PSEdition -ne 'Desktop' -or [IntPtr]::Size -ne 8) {throw 'Use 64-bit Windows PowerShell 5.1.'}
 $programFiles=[Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
 $self=[IO.Path]::GetFullPath($PSCommandPath)
-Write-Host ('Gate SHA-256: '+(Get-FileHash -Algorithm SHA256 -LiteralPath $self).Hash)
 if($Action -eq 'Install') {
     if(-not (Test-Elevated)) {throw 'Install needs elevated Windows PowerShell.'}
-    $installed=Install-Kit $ZipPath $ZipSha256 $ManifestSha256 $self $programFiles $script:KitFiles $script:ProductPins
+    $gateBytes=Read-VerifiedGate $self $GateSha256 $programFiles
+    $installed=Install-Kit $ZipPath $ZipSha256 $ManifestSha256 $gateBytes $GateSha256 $programFiles $script:KitFiles $script:ProductPins
     Write-Host ('Kit verified and installed: '+$installed.Root)
-    Write-Host ('Gate copy SHA-256: '+$installed.GateSha256+' (must equal the published gate digest).')
+    Write-Host ('Installed gate copy matches GateSha256: '+$installed.GateSha256)
     Write-Host ('Next, from elevated Windows PowerShell 5.1: & "'+(Join-Path $installed.Root ('Gate\'+$script:GateName))+'" -Action Run -Phase Prepare ...')
     exit 0
 }
 if($Action -ne 'Run') {throw 'Use -Action Install or -Action Run.'}
+Write-Host ('Gate SHA-256: '+(Get-FileHash -Algorithm SHA256 -LiteralPath $self).Hash)
 # Run only from the protected copy that Install created, never from a download or user folder.
 $root=[IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($self))
 if([IO.Path]::GetFileName([IO.Path]::GetDirectoryName($self)) -cne 'Gate' -or [IO.Path]::GetFileName($self) -cne $script:GateName) {throw 'Run the gate copy inside the protected kit folder.'}

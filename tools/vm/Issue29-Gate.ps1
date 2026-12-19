@@ -253,10 +253,13 @@ function Get-PhaseArguments([string]$phase,[string]$manifestSha256,[string]$snap
     }
     return ,$arguments
 }
-function Invoke-GatedPhase([string]$phase,[string]$root,[string]$manifestSha256,[string[]]$arguments,[bool]$elevated,[string]$programFiles,[string[]]$expected,[hashtable]$pins,[scriptblock]$starter) {
+function Invoke-GatedPhase([string]$phase,[string]$root,[string]$manifestSha256,[string]$gateSha256,[string[]]$arguments,[bool]$elevated,[string]$programFiles,[string[]]$expected,[hashtable]$pins,[scriptblock]$starter) {
     if(($phase -eq 'StandardUser') -eq $elevated) {throw 'Prepare, Finish and Recover need elevated Windows PowerShell; StandardUser needs the non-elevated standard account.'}
+    $gateSha256=Assert-Sha256Text $gateSha256 'GateSha256'
     # Verify the protected copy immediately before the helper starts, on every phase including Recover.
     $root=Assert-KitTree $root $manifestSha256 $expected $pins $programFiles
+    # The installed gate copy must still equal the separately supplied GateSha256 on every phase.
+    if((Get-BytesSha256 ([IO.File]::ReadAllBytes((Join-Path $root ('Gate\'+$script:GateName))))) -cne $gateSha256) {throw 'The kit gate copy does not match GateSha256. The helper was not started.'}
     return (& $starter (Join-Path $root 'Kit\Issue29-Launch.ps1') $arguments)
 }
 
@@ -290,5 +293,5 @@ $starter={param($helper,$helperArguments)
     $process=[Diagnostics.Process]::Start($info)
     try {$process.WaitForExit();return $process.ExitCode} finally {$process.Dispose()}
 }
-$code=Invoke-GatedPhase $Phase $root $ManifestSha256 $arguments (Test-Elevated) $programFiles $script:KitFiles $script:ProductPins $starter
+$code=Invoke-GatedPhase $Phase $root $ManifestSha256 $GateSha256 $arguments (Test-Elevated) $programFiles $script:KitFiles $script:ProductPins $starter
 exit $code

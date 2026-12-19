@@ -72,9 +72,9 @@ try {
     function Assert-AllPhasesRefused([string]$label,[string]$root,[string]$pattern) {
         $before=$started.Count
         foreach($phase in $elevatedPhases) {
-            Expect-Refusal ($label+' / '+$phase) {Invoke-GatedPhase $phase $root $manifestSha (Get-PhaseArguments $phase $manifestSha 'clean' 'tester') $true $programFiles $expected $pins $starter} $pattern
+            Expect-Refusal ($label+' / '+$phase) {Invoke-GatedPhase $phase $root $manifestSha $gateSha (Get-PhaseArguments $phase $manifestSha 'clean' 'tester') $true $programFiles $expected $pins $starter} $pattern
         }
-        Expect-Refusal ($label+' / StandardUser') {Invoke-GatedPhase 'StandardUser' $root $manifestSha @() $false $programFiles $expected $pins $starter} $pattern
+        Expect-Refusal ($label+' / StandardUser') {Invoke-GatedPhase 'StandardUser' $root $manifestSha $gateSha @() $false $programFiles $expected $pins $starter} $pattern
         if($started.Count -ne $before) {throw ($label+': the helper starter ran after a refused verification.')}
     }
 
@@ -87,13 +87,13 @@ try {
     if((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'Gate\Issue29-Gate.ps1')).Hash -cne $gateSha) {throw 'Gate copy differs from GateSha256.'};$count++
     foreach($phase in $elevatedPhases) {
         $arguments=Get-PhaseArguments $phase $manifestSha 'clean snapshot (1)' 'tester'
-        if((Invoke-GatedPhase $phase $root $manifestSha $arguments $true $programFiles $expected $pins $starter) -ne 0) {throw 'Starter result lost.'}
+        if((Invoke-GatedPhase $phase $root $manifestSha $gateSha $arguments $true $programFiles $expected $pins $starter) -ne 0) {throw 'Starter result lost.'}
         if($started[$started.Count-1] -cne (Join-Path $root 'Kit\Issue29-Launch.ps1')) {throw 'Wrong helper path.'}
         if($arguments -cnotcontains '-ManifestSha256' -or $arguments -cnotcontains $manifestSha) {throw 'Helper does not receive the manifest digest.'}
         $count++
     }
-    Expect-Refusal 'StandardUser phase while elevated' {Invoke-GatedPhase 'StandardUser' $root $manifestSha @() $true $programFiles $expected $pins $starter} 'non-elevated'
-    Expect-Refusal 'Elevated phase without elevation' {Invoke-GatedPhase 'Finish' $root $manifestSha @() $false $programFiles $expected $pins $starter} 'elevated'
+    Expect-Refusal 'StandardUser phase while elevated' {Invoke-GatedPhase 'StandardUser' $root $manifestSha $gateSha @() $true $programFiles $expected $pins $starter} 'non-elevated'
+    Expect-Refusal 'Elevated phase without elevation' {Invoke-GatedPhase 'Finish' $root $manifestSha $gateSha @() $false $programFiles $expected $pins $starter} 'elevated'
 
     # Archive refusals: nothing may be created under Program Files.
     $foldersBefore=@(Get-KitFolders).Count
@@ -136,6 +136,7 @@ try {
         @('Unexpected kit file',{param($r) [IO.File]::WriteAllText((Join-Path $r 'Kit\extra.ps1'),'x')},'unexpected or missing files'),
         @('Removed kit file',{param($r) Remove-Item -LiteralPath (Join-Path $r 'Kit\A\one.bin')},'unexpected or missing files'),
         @('Extra root item',{param($r) [IO.File]::WriteAllText((Join-Path $r 'note.txt'),'x')},'unexpected or missing items'),
+        @('Changed kit gate copy',{param($r) [IO.File]::AppendAllText((Join-Path $r 'Gate\Issue29-Gate.ps1'),'# changed')},'gate copy does not match GateSha256'),
         @('Extra gate item',{param($r) [IO.File]::WriteAllText((Join-Path $r 'Gate\other.ps1'),'x')},'only the gate'),
         @('Users can write a kit file',{param($r) $p=Join-Path $r 'Kit\A\one.bin';$a=Get-Acl -LiteralPath $p;$a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($usersSid,'Modify','Allow')));Set-Acl -LiteralPath $p -AclObject $a},'non-administrator can change'),
         @('Users can write State',{param($r) $p=Join-Path $r 'State';$a=Get-Acl -LiteralPath $p;$a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($usersSid,'Modify','ContainerInherit,ObjectInherit','None','Allow')));Set-Acl -LiteralPath $p -AclObject $a},'non-administrator can change'),
@@ -157,7 +158,14 @@ try {
     $outside=Join-Path $base 'PcNinja-Issue29-Kit-0123456789abcdef0123456789abcdef'
     Expect-Refusal 'Kit root outside Program Files' {Assert-KitTree $outside $manifestSha $expected $pins $programFiles} 'directly under Program Files'
     Expect-Refusal 'Kit root with a foreign name' {Assert-KitTree (Join-Path $programFiles 'Other') $manifestSha $expected $pins $programFiles} 'directly under Program Files'
-    Expect-Refusal 'Wrong manifest digest at run time' {Invoke-GatedPhase 'Recover' $root ('0'*64) @() $true $programFiles $expected $pins $starter} 'manifest digest'
+    $before=$started.Count
+    foreach($phase in @('Prepare','Finish','Recover')) {
+        Expect-Refusal ('Wrong GateSha256 / '+$phase) {Invoke-GatedPhase $phase $root $manifestSha ('0'*64) @() $true $programFiles $expected $pins $starter} 'gate copy does not match GateSha256'
+        Expect-Refusal ('Malformed GateSha256 / '+$phase) {Invoke-GatedPhase $phase $root $manifestSha 'abc' @() $true $programFiles $expected $pins $starter} '64-character'
+    }
+    Expect-Refusal 'Wrong GateSha256 / StandardUser' {Invoke-GatedPhase 'StandardUser' $root $manifestSha ('0'*64) @() $false $programFiles $expected $pins $starter} 'gate copy does not match GateSha256'
+    if($started.Count -ne $before) {throw 'The helper starter ran after a refused gate digest.'};$count++
+    Expect-Refusal 'Wrong manifest digest at run time' {Invoke-GatedPhase 'Recover' $root ('0'*64) $gateSha @() $true $programFiles $expected $pins $starter} 'manifest digest'
     Expect-Refusal 'Snapshot label with a quote' {Get-PhaseArguments 'Prepare' $manifestSha 'a"b' 'tester'} 'SnapshotLabel'
     Expect-Refusal 'User name with a space' {Get-PhaseArguments 'Prepare' $manifestSha 'clean' 'a b'} 'StandardUserName'
 

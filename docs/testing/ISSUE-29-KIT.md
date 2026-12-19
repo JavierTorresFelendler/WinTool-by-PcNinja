@@ -67,20 +67,23 @@ Before **every** phase, including Recover, the gate re-verifies the protected co
 folder location and name, owners, that no non-administrator can write anything, no
 links or reparse points, exactly the expected files, the manifest against
 `ManifestSha256`, every file against the manifest, and the four shipped product pins.
-Only then does it start the helper from `Kit\`. The helper re-checks its own folder
+It also requires the installed gate copy to equal `GateSha256`. Only then does it
+start the helper from `Kit\`. The helper re-checks its own folder
 and the manifest digest, hashes the Core library bytes and loads those same bytes.
 The installed plain EXE is a separate build input; the helper pins it on its own
 constant, never on `Candidate.json`.
 
 ## Three phases, one visit
 
-`<gate>` below means `"<kit>\Gate\Issue29-Gate.ps1"` and `<M>` the published
-`ManifestSha256`.
+`<gate>` below means `"<kit>\Gate\Issue29-Gate.ps1"`, `<M>` the published
+`ManifestSha256` and `<G>` the published `GateSha256`. Before every phase the gate
+also re-hashes its installed copy and refuses to start the helper unless it equals
+`<G>`.
 
 1. **Administrator, elevated Windows PowerShell 5.1**, after clean rollback:
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase Prepare -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M> -SnapshotLabel '<actual clean snapshot name>' -StandardUserName '<existing standard local account>'
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase Prepare -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M> -GateSha256 <G> -SnapshotLabel '<actual clean snapshot name>' -StandardUserName '<existing standard local account>'
    ```
 
    Follow each short prompt. Clean chooser: Cancel; deliberate Portable: close
@@ -96,7 +99,7 @@ constant, never on `Candidate.json`.
 2. **Sign into the named standard account**, ordinary Windows PowerShell:
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase StandardUser -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M>
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase StandardUser -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M> -GateSha256 <G>
    ```
 
    The helper first reads every token group (`whoami /groups` and the token's own
@@ -114,7 +117,7 @@ constant, never on `Candidate.json`.
 3. **Return to administrator**, elevated Windows PowerShell 5.1:
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase Finish -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M>
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase Finish -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M> -GateSha256 <G>
    ```
 
    On unsafe-choice dialogs choose **Cancel**, and dismiss blocked/failure
@@ -167,7 +170,7 @@ the gate's message and restore the snapshot.
   ACL while the Update question waits, and releases it before you answer.
 - If PowerShell is interrupted, do not launch WinTool. Restore the snapshot,
   or first run the gate copy as administrator with `-Action Run -Phase Recover`,
-  both confirmation switches and `-ManifestSha256`. The gate verifies the kit
+  both confirmation switches, `-ManifestSha256` and `-GateSha256`. The gate verifies the kit
   before the helper starts. Recover only restores a recognised fixture override
   to the saved original value. It does not resume tests or report a PASS.
 - No processes are killed, tasks started, protection disabled, directories

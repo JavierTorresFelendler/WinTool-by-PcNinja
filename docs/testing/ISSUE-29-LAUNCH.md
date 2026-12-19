@@ -8,9 +8,9 @@ snapshot and a real standard account. No merge, tag or release authority.
 ## Scope and evidence
 
 Use one candidate's universal EXE and matching MSI, with exact CI run, commit,
-runtime version and SHA-256 manifest pinned in its kit. Keep the shipped 1.0.3
-MSI as the older install fixture. A proposed candidate label is 1.0.4-rc.1; this
-does not choose a future production release or change published 1.0.3 files.
+runtime version and SHA-256 manifest pinned in its kit. Keep the shipped 1.0.4
+MSI as the older install fixture. The candidate label is 1.0.5-rc.1; this
+does not choose a future production release or change published 1.0.4 files.
 Do not run Windows Update scans/installs, Office, Windows Setup or scheduling.
 Keep protections enabled. Close all WinTool windows between cases unless the
 case explicitly tests activation. Preserve logs privately before rollback.
@@ -24,10 +24,10 @@ scope. Do not repeat theme/page/servicing/update-feed campaigns here.
    existing Install / Portable question. Then use lone `--portable`; expect no
    question and a normal window. Close it. Mixed `--portable --json` and
    `--portable-chosen --json` must exit 2 with no window or installer.
-2. **Older protected installation / administrator:** install shipped 1.0.3 MSI
+2. **Older protected installation / administrator:** install shipped 1.0.4 MSI
    with scheduling disabled and wait for its background workers to finish.
    Launch the newer universal. Expect product versions in Update X to Y.
-   Choose No: the installed 1.0.3 window opens, no installer. Close it. Launch
+   Choose No: the installed 1.0.4 window opens, no installer. Close it. Launch
    again, choose Yes, approve the one explicit update. Capture the MSI result.
 3. **Same-version installed / administrator, then standard user:** launch the
    downloaded universal from an already-elevated prompt, then from Explorer in

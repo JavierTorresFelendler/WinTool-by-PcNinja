@@ -451,8 +451,9 @@ Cancelar: no hacer nada.</value></data>
   <data name="History_Result_Unavailable" xml:space="preserve"><value>Actualizaciones seleccionadas no disponibles</value></data>
   <data name="History_Result_Failed" xml:space="preserve"><value>Fallida</value></data>
   <data name="History_Result_Incomplete" xml:space="preserve"><value>Registrada en curso; finalización desconocida</value></data>
-  <data name="Startup_InvalidInstalledMetadata" xml:space="preserve"><value>No se pudo verificar la versión instalada de WinTool. Comprueba la instalación antes de volver a intentarlo.
-{0}</value><comment>needs review</comment></data>
+  <data name="Startup_InvalidInstalledMetadata" xml:space="preserve"><value>No se pudo verificar la versión instalada de WinTool, así que no se ha iniciado ni instalado nada:
+{0}
+Pide a un administrador que revise esta copia instalada, o que desinstale WinTool desde Configuración &gt; Aplicaciones antes de volver a instalarlo.</value><comment>needs review</comment></data>
   <data name="Startup_PortableUsage" xml:space="preserve"><value>Usa --portable sin otros argumentos.</value><comment>needs review</comment></data>
   <data name="Startup_UpdateInstalled" xml:space="preserve"><value>¿Actualizar WinTool de {0} a {1}?
 

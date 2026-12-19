@@ -17,6 +17,14 @@ function Resolve-KitPath([string]$root,[string]$relative) {
     if(-not $full.StartsWith($base,[StringComparison]::OrdinalIgnoreCase)) {throw 'Manifest path escaped kit.'}
     return $full
 }
+function Assert-InstallFolder([string]$registered,[string]$exe) {
+    # MSI directory properties include a trailing separator. Preserve the raw value for restoration.
+    $expected=[IO.Path]::GetDirectoryName($exe)
+    if(-not [string]::Equals($registered,$expected,[StringComparison]::OrdinalIgnoreCase) -and
+       -not [string]::Equals($registered,($expected+'\'),[StringComparison]::OrdinalIgnoreCase)) {
+        throw ('Unexpected InstallFolder: ['+$registered+']. Expected ['+$expected+'] with optional trailing backslash.')
+    }
+}
 function Assert-Hash([string]$path,[string]$expected) {
     if($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $path).Hash -ne $expected) {throw ('Hash mismatch: '+$path)}
 }
@@ -317,7 +325,8 @@ try {
         $session.OriginalFolder=[WinTool.Core.Updates.InstalledCopy]::ReadInstallFolder()
         $machine=[Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64')
         try {$key=$machine.OpenSubKey('SOFTWARE\PcNinja\WinTool');try {$session.OriginalKind=$key.GetValueKind('InstallFolder').ToString()} finally {$key.Dispose()}} finally {$machine.Dispose()}
-        if($session.OriginalFolder -ine [IO.Path]::GetDirectoryName($installed) -or -not [WinTool.Core.Security.ProtectedMachineData]::IsProtectedExecutable($installed)) {throw 'Expected protected normal installation missing.'}
+        Assert-InstallFolder $session.OriginalFolder $installed
+        if(-not [WinTool.Core.Security.ProtectedMachineData]::IsProtectedExecutable($installed)) {throw ('Installed executable failed the protection check: '+$installed)}
         Observe-Installed 'admin-redirect'
         With-Lease {
             foreach($name in $session.FixtureNames) {

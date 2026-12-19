@@ -5,7 +5,7 @@ $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($helper,[ref]$tokens,[ref]$errors)
 if(@($errors).Count) {throw ($errors.Message -join '; ')}
 # Load only pure declarations from the real helper. Its script body never runs.
-foreach($name in @('Resolve-KitPath','Assert-RootPath','Assert-UserProof','Fixture-Variant')) {
+foreach($name in @('Resolve-KitPath','Assert-RootPath','Assert-UserProof','Fixture-Variant','Assert-InstallFolder')) {
     $definition=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if($null -eq $definition) {throw ('Missing contract function '+$name)}
     . ([scriptblock]::Create($definition.Extent.Text))
@@ -15,6 +15,15 @@ function Reject([scriptblock]$action) {
     $failed=$false;try {& $action | Out-Null} catch {$failed=$true}
     if(-not $failed) {throw 'Unsafe contract accepted.'}
     $script:count++
+}
+$folder='C:\Program Files\PcNinja\WinTool'
+$exe=$folder+'\WinTool-by-PcNinja.exe'
+foreach($registered in @($folder,($folder+'\'),($folder.ToLowerInvariant()+'\'))) {
+    Assert-InstallFolder $registered $exe
+    $count++
+}
+foreach($registered in @($null,'',($folder+'2'),($folder+'\Other\'),($folder+'\..\WinTool\'),($folder+'\\'),'WinTool\')) {
+    Reject {Assert-InstallFolder $registered $exe}
 }
 if((Resolve-KitPath 'C:\Lab' 'Candidate/WinTool.exe') -cne 'C:\Lab\Candidate\WinTool.exe') {throw 'Valid relative path rejected.'};$count++
 foreach($path in @('..\escape.exe','..\LabOther\escape.exe','C:\outside.exe','\\server\share\x.exe','C:relative.exe')) {Reject {Resolve-KitPath 'C:\Lab' $path}}

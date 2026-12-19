@@ -3,22 +3,59 @@
 The product is 1.0.5-rc.2 at 77d6465ae10fc374ff1d3c4cbec6a78a60f0d81b
 from [CI run 50534722449](https://github.com/JavierTorresFelendler/WinTool-by-PcNinja/actions/runs/50534722449).
 The baseline is the public 1.0.4 MSI. No GitHub sign-in is needed inside the VM.
-Review the exact product and helper commits independently and verify the
-separately supplied archive hash before running. No merge, tag or release. Use one disposable Windows client VM, clean snapshot,
-and an existing enabled real standard local account. Keep protections enabled.
-
-Extract to **C:\WinTool-Issue29**. Do not overwrite an earlier kit or failed run.
-Preserve evidence before rollback. Do not scan/install Windows updates, run
-Windows Setup/Office, enable scheduling, or start tasks. Only the fixture's
+Review the exact product and helper commits independently. No merge, tag or release.
+Use one disposable Windows client VM, clean snapshot, and an existing enabled real
+standard local account. Keep protections enabled. Do not scan/install Windows updates,
+run Windows Setup/Office, enable scheduling, or start tasks. Only the fixture's
 explicit application MSI install/update/uninstall is intended.
 
-## Three commands, one visit
+## Trust anchor: verify before anything from the kit runs
+
+Three digests are published on the reviewed pull request, not in the kit:
+`ZipSha256`, `ManifestSha256` and `GateSha256`. Copy `Issue29-Kit.zip` and
+`Issue29-Gate.ps1` to the VM **as two separate files** (for example on an ISO or a
+read-only share). No GitHub sign-in is needed inside the VM. Do not extract the ZIP
+yourself, and never run a script from inside it directly.
+
+1. **Administrator, elevated 64-bit Windows PowerShell 5.1.** Compare both files with
+   the published digests by eye before running anything:
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 .\Issue29-Gate.ps1, .\Issue29-Kit.zip
+   ```
+
+2. Install through the gate. It hashes the ZIP bytes, refuses any unexpected, missing,
+   absolute, `..` or duplicate entry, creates a new
+   `C:\Program Files\PcNinja-Issue29-Kit-<id>` folder that is protected from creation
+   (owner Administrators; Administrators and SYSTEM full control; Users read and
+   execute only; no inheritance), extracts those same bytes into `Kit\`, copies
+   itself to `Gate\`, and verifies the result:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Issue29-Gate.ps1 -Action Install -ConfirmDisposableVM -ConfirmReviewedKit -ZipPath .\Issue29-Kit.zip -ZipSha256 <ZipSha256> -ManifestSha256 <ManifestSha256>
+   ```
+
+   It prints the kit folder and the SHA-256 of its gate copy, which must equal
+   `GateSha256`. From now on use only that gate copy (`<kit>\Gate\Issue29-Gate.ps1`).
+
+Before **every** phase, including Recover, the gate re-verifies the protected copy:
+folder location and name, owners, that no non-administrator can write anything, no
+links or reparse points, exactly the expected files, the manifest against
+`ManifestSha256`, every file against the manifest, and the four shipped product pins.
+Only then does it start the helper from `Kit\`. The helper re-checks its own folder
+and the manifest digest, hashes the Core library bytes and loads those same bytes.
+The installed plain EXE is a separate build input; the helper pins it on its own
+constant, never on `Candidate.json`.
+
+## Three phases, one visit
+
+`<gate>` below means `"<kit>\Gate\Issue29-Gate.ps1"` and `<M>` the published
+`ManifestSha256`.
 
 1. **Administrator, elevated Windows PowerShell 5.1**, after clean rollback:
 
    ```powershell
-   cd C:\WinTool-Issue29
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Issue29-Launch.ps1 -Phase Prepare -ConfirmDisposableVM -ConfirmReviewedKit -SnapshotLabel (Read-Host 'Actual clean snapshot name') -StandardUserName (Read-Host 'Existing standard local account name')
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase Prepare -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M> -SnapshotLabel '<actual clean snapshot name>' -StandardUserName '<existing standard local account>'
    ```
 
    Follow each short prompt. Clean chooser: Cancel; deliberate Portable: close
@@ -28,11 +65,10 @@ explicit application MSI install/update/uninstall is intended.
    confirm activation, then close it. Stop unless the helper reports
    `PREPARE_PASS_STANDARD_USER_PENDING`.
 
-2. **Sign into the named standard account**, ordinary PowerShell:
+2. **Sign into the named standard account**, ordinary Windows PowerShell:
 
    ```powershell
-   cd C:\WinTool-Issue29
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Issue29-Launch.ps1 -Phase StandardUser -ConfirmDisposableVM -ConfirmReviewedKit
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase StandardUser -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M>
    ```
 
    For the first redirect approve the normal UAC prompt with the VM administrator
@@ -42,11 +78,10 @@ explicit application MSI install/update/uninstall is intended.
    without writing executable contents: unsafe succeeds, protected is denied.
    Continue only after `STANDARD_USER_PASS`.
 
-3. **Return to administrator**, elevated PowerShell:
+3. **Return to administrator**, elevated Windows PowerShell 5.1:
 
    ```powershell
-   cd C:\WinTool-Issue29
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Issue29-Launch.ps1 -Phase Finish -ConfirmDisposableVM -ConfirmReviewedKit
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase Finish -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M>
    ```
 
    On unsafe-choice dialogs choose **Cancel**, and dismiss blocked/failure
@@ -54,8 +89,12 @@ explicit application MSI install/update/uninstall is intended.
    YES in PowerShell; then choose No in the application and dismiss its error.
    No fixture installer/Portable selection is intended. Final expected result:
    `SCOPED_LAUNCH_PASS`, after candidate uninstall and zero own tasks.
-   Return the Prepare and Finish ZIPs privately; Finish includes the standard
-   account's raw evidence. Export them before restoring the snapshot.
+   Return the Prepare and Finish ZIPs from `<kit>\Evidence` privately; Finish
+   includes the standard account's raw evidence. Export them before restoring
+   the snapshot.
+
+If the gate refuses at any point, stop: do not run the helper another way. Return
+the gate's message and restore the snapshot.
 
 ## Fixture containment and recovery
 
@@ -63,10 +102,13 @@ explicit application MSI install/update/uninstall is intended.
   `executed.marker` next to themselves; they do not run WinTool operations.
   The three versions are 1.0.4, 1.0.5-rc.2 and 1.0.5. Compilation and kit
   creation never invoke their entry points.
-- A fresh GUID directory directly under Program Files holds the session and
-  stubs. Administrators/SYSTEM own it; Users read it. Only unsafe subfolders
-  grant Users Modify. The standard account can write only its evidence folder
-  and the intentionally unsafe stubs. The helper never repairs existing paths.
+- Two fresh GUID folders directly under Program Files: the gate's kit folder
+  (`Kit\` immutable inputs, `Gate\`, `State\` with the admin-only session
+  pointer, `Evidence\` with admin evidence) and the helper's lab folder (session,
+  stubs, `UserEvidence\`). Administrators/SYSTEM own both; Users can only read
+  and execute. Only the lab's unsafe subfolders and `UserEvidence\` grant the
+  standard account Modify, so it can write only its own evidence and the
+  intentionally unsafe stubs. Nothing is repaired or adopted.
   Admin collection parses the standard account's evidence through the existing
   Core plain-file reader (no junction/reparse/hard-link traversal), with bounded
   directory/file counts and the reader's 1 MiB per-file limit.
@@ -79,8 +121,9 @@ explicit application MSI install/update/uninstall is intended.
   them in finally, plus an outer recovery finally. Short Core operation leases
   cover fixture/registry changes; **no lease is held during product launches**.
 - If PowerShell is interrupted, do not launch WinTool. Restore the snapshot,
-  or first run the reviewed helper as administrator with `-Phase Recover` and
-  both confirmation switches. It only restores a recognised fixture override
+  or first run the gate copy as administrator with `-Action Run -Phase Recover`,
+  both confirmation switches and `-ManifestSha256`. The gate verifies the kit
+  before the helper starts. Recover only restores a recognised fixture override
   to the saved original value. It does not resume tests or report a PASS.
 - No processes are killed, tasks started, protection disabled, directories
   recursively deleted or foreign registry changes overwritten. Lab folders
@@ -103,5 +146,10 @@ Use 64-bit Windows PowerShell 5.1 with `tools/vm/Build-Issue29Kit.ps1` and expli
 `-CandidateRoot` (the downloaded RC directory with Universal/Plain/MSI children),
 `-BaselineMsi` (published 1.0.4), and fresh `-OutputDirectory`. It hash-checks the
 inputs, extracts Core reflection-only, compiles harmless stubs, copies the
-reviewed helper/readme and writes metadata plus SHA256SUMS. Never run the VM
-helper, candidate or MSI on the build PC. Kit ZIP/hash belong in the review packet.
+reviewed helper/readme, writes metadata plus SHA256SUMS, and writes
+`Issue29-Kit.zip`, `Issue29-Gate.ps1` (beside the ZIP, never inside) and
+`Digests.txt`. Never run the VM helper, gate, candidate or MSI on the build PC.
+Publish `ZipSha256`, `ManifestSha256` and `GateSha256` on the reviewed pull request.
+`SHA256SUMS.txt` lists the four shipped product files (universal EXE, candidate
+MSI, baseline MSI, Core); the plain EXE digest is checked separately against the
+build input, the helper constant and the installed EXE.

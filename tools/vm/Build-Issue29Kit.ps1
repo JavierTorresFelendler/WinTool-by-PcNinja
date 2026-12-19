@@ -7,8 +7,10 @@ param(
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2
 if ($PSVersionTable.PSEdition -ne 'Desktop' -or [IntPtr]::Size -ne 8) { throw 'Use 64-bit Windows PowerShell 5.1 to build the kit.' }
-$output=[IO.Path]::GetFullPath($OutputDirectory)
-if (Test-Path -LiteralPath $output) { throw 'Output must be a fresh directory. Nothing was removed.' }
+$publish=[IO.Path]::GetFullPath($OutputDirectory)
+if (Test-Path -LiteralPath $publish) { throw 'Output must be a fresh directory. Nothing was removed.' }
+# Layout: Kit\ (zipped), Issue29-Kit.zip, Issue29-Gate.ps1 (delivered BESIDE the ZIP, never inside) and Digests.txt.
+$output=Join-Path $publish 'Kit'
 $pins=@{
     'Universal\WinTool-by-PcNinja.exe'='42eacb2d2a553161f0d7f65b3f9c6be601581698bb591e70b51b008d3a1bf18e'
     'Plain\WinTool-by-PcNinja.exe'='e957696c233a2d6fca3cbe7465c3d1046d8ca753083088d3a2910deba0937530'
@@ -48,4 +50,27 @@ $lines=@(Get-ChildItem -LiteralPath $output -Recurse -File | Sort-Object FullNam
     (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()+'  '+$_.FullName.Substring($output.Length+1).Replace('\','/')
 })
 $lines | Set-Content -LiteralPath (Join-Path $output 'SHA256SUMS.txt') -Encoding ASCII
-Write-Host ('Kit built without executing any EXE, installer, registry or ACL fixture: '+$output)
+# Explicit forward-slash entry names; the gate accepts exactly these names and nothing else.
+Add-Type -AssemblyName System.IO.Compression
+$zipPath=Join-Path $publish 'Issue29-Kit.zip'
+$zipStream=[IO.File]::Open($zipPath,'CreateNew','Write','None')
+try {
+    $archive=New-Object IO.Compression.ZipArchive($zipStream,[IO.Compression.ZipArchiveMode]::Create,$true)
+    try {
+        foreach($file in @(Get-ChildItem -LiteralPath $output -Recurse -File | Sort-Object FullName)) {
+            $entry=$archive.CreateEntry($file.FullName.Substring($output.Length+1).Replace('\','/'),[IO.Compression.CompressionLevel]::Optimal)
+            $in=[IO.File]::OpenRead($file.FullName);$out=$entry.Open()
+            try {$in.CopyTo($out)} finally {$out.Dispose();$in.Dispose()}
+        }
+    } finally {$archive.Dispose()}
+} finally {$zipStream.Dispose()}
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Issue29-Gate.ps1') -Destination (Join-Path $publish 'Issue29-Gate.ps1')
+$digests=@(
+    'ZipSha256      '+(Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash
+    'ManifestSha256 '+(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $output 'SHA256SUMS.txt')).Hash
+    'GateSha256     '+(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $publish 'Issue29-Gate.ps1')).Hash
+    'HelperHead     '+$head
+)
+$digests | Set-Content -LiteralPath (Join-Path $publish 'Digests.txt') -Encoding ASCII
+$digests | ForEach-Object {Write-Host $_}
+Write-Host ('Kit built without executing any EXE, installer, registry or ACL fixture. Publish the three digests on the pull request; deliver Issue29-Kit.zip and Issue29-Gate.ps1 separately: '+$publish)

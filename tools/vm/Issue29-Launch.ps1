@@ -4,7 +4,8 @@ param(
     [switch]$ConfirmDisposableVM,
     [switch]$ConfirmReviewedKit,
     [string]$SnapshotLabel,
-    [string]$StandardUserName
+    [string]$StandardUserName,
+    [string]$ManifestSha256
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2
@@ -18,6 +19,21 @@ function Resolve-KitPath([string]$root,[string]$relative) {
 }
 function Assert-Hash([string]$path,[string]$expected) {
     if($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $path).Hash -ne $expected) {throw ('Hash mismatch: '+$path)}
+}
+function Get-BytesSha256([byte[]]$bytes) {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try {return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','')} finally {$sha.Dispose()}
+}
+function Assert-NoUserWrite([string]$path) {
+    # Defense in depth only: Issue29-Gate.ps1 verifies the whole protected tree before starting this helper.
+    $item=Get-Item -LiteralPath $path -Force
+    if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {throw ('Link or reparse point refused: '+$path)}
+    $acl=Get-Acl -LiteralPath $path
+    if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-32-544','S-1-5-18')) {throw ('Untrusted owner: '+$path)}
+    foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+        if($rule.AccessControlType -ne 'Allow' -or $rule.IdentityReference.Value -in @('S-1-5-32-544','S-1-5-18')) {continue}
+        if(([int64]$rule.FileSystemRights -band [int64](2+4+16+64+256+65536+262144+524288+0x10000000+0x40000000)) -ne 0) {throw ('Writable by a non-administrator: '+$path)}
+    }
 }
 function Assert-RootPath([string]$root,[string]$programFiles) {
     $item=New-Object IO.DirectoryInfo([IO.Path]::GetFullPath($root))
@@ -184,10 +200,25 @@ function Fixture-Case([string]$name,[string]$arguments,[int]$exit,[string]$instr
 
 if(-not $ConfirmDisposableVM -or -not $ConfirmReviewedKit) {throw 'Disposable VM and exact-head fixture-kit PASS are required.'}
 if($PSVersionTable.PSEdition -ne 'Desktop' -or [IntPtr]::Size -ne 8) {throw 'Use 64-bit Windows PowerShell 5.1.'}
-if([IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\') -ine 'C:\WinTool-Issue29') {throw 'Extract the kit into C:\WinTool-Issue29.'}
 if(($Phase -eq 'StandardUser') -eq (Is-Admin)) {throw 'Prepare/Finish/Recover require elevation; StandardUser requires a non-elevated real standard account.'}
-$kit=$PSScriptRoot
-foreach($line in Get-Content -LiteralPath (Join-Path $kit 'SHA256SUMS.txt')) {
+# Independent pins. The plain EXE is a build input installed by the candidate MSI; it is never in the kit.
+$PlainSha256='E957696C233A2D6FCA3CBE7465C3D1046D8CA753083088D3A2910DEBA0937530'
+$CoreSha256='C3B28E2EBDDFD6C4928DA8026F8281F8491272EB5A01A282E236CBE028E09D9F'
+# Started only by Issue29-Gate.ps1 from the protected copy it created and verified under Program Files.
+$kit=[IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
+$kitRoot=[IO.Path]::GetDirectoryName($kit)
+$programFiles=[IO.Path]::GetFullPath([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)).TrimEnd('\')
+if([IO.Path]::GetFileName($kit) -cne 'Kit' -or [IO.Path]::GetFileName($kitRoot) -cnotmatch '^PcNinja-Issue29-Kit-[0-9a-f]{32}$' -or [IO.Path]::GetDirectoryName($kitRoot) -ine $programFiles) {
+    throw 'Start the kit only with Issue29-Gate.ps1 -Action Run from its protected Program Files folder.'
+}
+$state=Join-Path $kitRoot 'State'
+$adminEvidence=Join-Path $kitRoot 'Evidence'
+foreach($path in @($kitRoot,$kit,$state,$adminEvidence,$PSCommandPath,(Join-Path $kit 'SHA256SUMS.txt'))) {Assert-NoUserWrite $path}
+if($ManifestSha256 -notmatch '^[0-9A-Fa-f]{64}$') {throw 'Start the kit through the gate with the published manifest digest.'}
+$manifestBytes=[IO.File]::ReadAllBytes((Join-Path $kit 'SHA256SUMS.txt'))
+if((Get-BytesSha256 $manifestBytes) -ne $ManifestSha256) {throw 'SHA256SUMS.txt does not match the published manifest digest.'}
+foreach($line in ([Text.Encoding]::ASCII.GetString($manifestBytes) -split "`r?`n")) {
+    if($line -eq '') {continue}
     if($line -notmatch '^([a-fA-F0-9]{64})  ([a-zA-Z0-9_./-]+)$') {throw 'Invalid manifest line.'}
     Assert-Hash (Resolve-KitPath $kit $Matches[2]) $Matches[1]
 }
@@ -196,11 +227,12 @@ $msi=Join-Path $kit 'Candidate\WinTool-by-PcNinja.msi'
 Assert-Hash $universal '42eacb2d2a553161f0d7f65b3f9c6be601581698bb591e70b51b008d3a1bf18e'
 Assert-Hash $msi 'c19923d1a177358e0bd4df32214eb7771b0908c47d1fd9e6c8d558d08c8eebfe'
 $candidate=Get-Content -LiteralPath (Join-Path $kit 'Candidate.json') -Raw | ConvertFrom-Json
-if($candidate.Run -ne 50534722449 -or $candidate.ProductHead -cne '77d6465ae10fc374ff1d3c4cbec6a78a60f0d81b' -or $candidate.Version -cne '1.0.5-rc.2') {throw 'Wrong product pin.'}
-# Load only the exact Core assembly from the reviewed universal binary.
+if($candidate.Run -ne 50534722449 -or $candidate.ProductHead -cne '77d6465ae10fc374ff1d3c4cbec6a78a60f0d81b' -or $candidate.Version -cne '1.0.5-rc.2' -or $candidate.PlainSha256 -ne $PlainSha256) {throw 'Wrong product pin.'}
+# Load only the exact Core assembly from the reviewed universal binary: hash the bytes, then load those same bytes.
 $library=Join-Path $kit 'Library\WinTool.Core.dll'
-Assert-Hash $library 'c3b28e2ebddfd6c4928da8026f8281f8491272eb5a01a282e236cbe028e09d9f'
-Add-Type -Path $library
+$coreBytes=[IO.File]::ReadAllBytes($library)
+if((Get-BytesSha256 $coreBytes) -ne $CoreSha256) {throw 'Core library hash mismatch.'}
+[void][Reflection.Assembly]::Load($coreBytes)
 $admins=New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
 $system=New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
 $users=New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545')
@@ -210,7 +242,7 @@ $session=$null;$failure=$null;$result='REVIEW';$restoreError=$null
 $oldEnv=@{};foreach($name in @('WINTOOL_DATA_ROOT','WINTOOL_UPDATE_FEED','WINTOOL_WAIT_FOR_PID','WINTOOL_NO_ELEVATION')) {
     $oldEnv[$name]=[Environment]::GetEnvironmentVariable($name,'Process');[Environment]::SetEnvironmentVariable($name,$null,'Process')
 }
-$ev=Join-Path $kit ('Evidence\'+$Phase+'-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,6))
+$ev=Join-Path $adminEvidence ($Phase+'-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,6))
 try {
     if(Is-Admin) {New-Item -ItemType Directory -Path $ev -Force | Out-Null}
     $os=Get-CimInstance Win32_OperatingSystem
@@ -218,7 +250,7 @@ try {
     if($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 18362) {throw ('Windows 10 1903+ or Windows 11 client required. Found '+$os.Caption+' build '+$os.BuildNumber)}
     if($Phase -eq 'Prepare') {
         if([string]::IsNullOrWhiteSpace($SnapshotLabel) -or [string]::IsNullOrWhiteSpace($StandardUserName)) {throw 'Provide the actual clean snapshot and existing standard local account name.'}
-        foreach($path in @($installed,(Join-Path $kit 'Session.json'),'HKLM:\SOFTWARE\PcNinja\WinTool','HKLM:\SOFTWARE\WOW6432Node\PcNinja\WinTool',(Join-Path $env:ProgramData 'PcNinja-WinTool'),(Join-Path $env:ProgramData 'PcNinja\WinTool'))) {
+        foreach($path in @($installed,(Join-Path $state 'Session.json'),'HKLM:\SOFTWARE\PcNinja\WinTool','HKLM:\SOFTWARE\WOW6432Node\PcNinja\WinTool',(Join-Path $env:ProgramData 'PcNinja-WinTool'),(Join-Path $env:ProgramData 'PcNinja\WinTool'))) {
             if(Test-Path -LiteralPath $path) {throw ('Existing WinTool path: '+$path+'. Restore a clean snapshot. Nothing removed.')}
         }
         $registrations=@(foreach($root in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
@@ -241,7 +273,7 @@ try {
         Run-Msi '/i' (Join-Path $kit 'Baseline\WinTool-by-PcNinja.msi') 'baseline-install'
         Observe-Product 'older-no' '' 0 'Expect Update 1.0.4 to 1.0.5-rc.2. Choose NO, confirm the installed 1.0.4 window opens, then close it. No installer.'
         Observe-Product 'older-yes' '' 0 'Expect the SAME update question. Choose YES. Finish the one installer wizard with SCHEDULING DISABLED. Close any app opened at Finish. Do not scan or install Windows updates.'
-        Assert-Hash $installed $candidate.PlainSha256
+        Assert-Hash $installed $PlainSha256
         Assert-NoTasks
         $session.OriginalFolder=[WinTool.Core.Updates.InstalledCopy]::ReadInstallFolder()
         $machine=[Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64')
@@ -266,11 +298,13 @@ try {
             }
             $session.Status='STANDARD_USER_PENDING'
             Save-Json $session (Join-Path $session.Root 'Session.json');Set-AdminOwner (Join-Path $session.Root 'Session.json')
-            Save-Json ([pscustomobject]@{Root=$session.Root}) (Join-Path $kit 'Session.json')
+            Save-Json ([pscustomobject]@{Root=$session.Root}) (Join-Path $state 'Session.json');Set-AdminOwner (Join-Path $state 'Session.json')
         }
         $result='PREPARE_PASS_STANDARD_USER_PENDING'
     } else {
-        $pointer=Get-Content -LiteralPath (Join-Path $kit 'Session.json') -Raw | ConvertFrom-Json
+        # The pointer lives in the admin-only State folder; the gate and Assert-NoUserWrite verified it.
+        Assert-NoUserWrite (Join-Path $state 'Session.json')
+        $pointer=Get-Content -LiteralPath (Join-Path $state 'Session.json') -Raw | ConvertFrom-Json
         Assert-RootPath $pointer.Root $env:ProgramFiles
         $statePath=Join-Path $pointer.Root 'Session.json'
         if(-not [WinTool.Core.Security.ProtectedMachineData]::IsProtectedExecutable($statePath)) {throw 'Untrusted session file.'}
@@ -284,7 +318,7 @@ try {
             if($sid -cne $session.UserSid -or $session.Status -cne 'STANDARD_USER_PENDING') {throw 'Wrong account or phase.'}
             $ev=Join-Path $session.Root ('UserEvidence\'+[Guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $ev | Out-Null
-            Assert-Hash $installed $candidate.PlainSha256
+            Assert-Hash $installed $PlainSha256
             Observe-Installed 'standard-redirect'
             Observe-Product 'standard-uac-cancel' '' 0 'At the installed copy UAC credential prompt choose CANCEL. Confirm no alternate installer or portable main window opens. The launching parent may exit zero; this is an observation.'
             $unsafe=$false;$protected=$false
@@ -303,7 +337,7 @@ try {
             if($session.Status -cne 'STANDARD_USER_PENDING') {throw 'Finish already ran or phase is invalid. Restore snapshot; do not repeat.'}
             $proof=[WinTool.Core.Security.ProtectedMachineData]::ReadUntrustedFile((Join-Path $session.Root 'UserEvidence\standard-user.json')) | ConvertFrom-Json
             Assert-UserProof $proof $session.RunId $session.UserSid
-            Assert-Hash $installed $candidate.PlainSha256
+            Assert-Hash $installed $PlainSha256
             if([WinTool.Core.Updates.InstalledCopy]::ReadInstallFolder() -ine $session.OriginalFolder) {throw 'Registry not at its expected installed value; use Recover or restore snapshot.'}
             Fixture-Case 'UnsafeOlder' '' 0 'Expect Update / Portable / Cancel with unsafe path warning. Choose CANCEL.'
             Fixture-Case 'UnsafeSame' '' 0 'Expect only Portable (OK) / Cancel with unsafe path warning. Choose CANCEL.'

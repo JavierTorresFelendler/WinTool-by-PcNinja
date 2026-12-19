@@ -9,7 +9,7 @@ snapshot and a real standard account. No merge, tag or release authority.
 
 Use one candidate's universal EXE and matching MSI, with exact CI run, commit,
 runtime version and SHA-256 manifest pinned in its kit. Keep the shipped 1.0.4
-MSI as the older install fixture. The candidate label is 1.0.5-rc.2; this
+MSI as the older install fixture. The candidate label is 1.0.5-rc.3; this
 does not choose a future production release or change published 1.0.4 files.
 Do not run Windows Update scans/installs, Office, Windows Setup or scheduling.
 Keep protections enabled. Close all WinTool windows between cases unless the

@@ -1,7 +1,7 @@
 # Issue #29 launch kit: review before VM execution
 
-The product is 1.0.5-rc.2 at 77d6465ae10fc374ff1d3c4cbec6a78a60f0d81b
-from [CI run 50534722449](https://github.com/JavierTorresFelendler/WinTool-by-PcNinja/actions/runs/50534722449).
+The product is 1.0.5-rc.3 at ca894326c31359c18c3d34082c9685bb8eff7b89
+from [CI run 50543748813](https://github.com/JavierTorresFelendler/WinTool-by-PcNinja/actions/runs/50543748813).
 The baseline is the public 1.0.4 MSI. No GitHub sign-in is needed inside the VM.
 Review the exact product and helper commits independently. No merge, tag or release.
 Use one disposable Windows client VM, clean snapshot, and an existing enabled real
@@ -161,7 +161,7 @@ the gate's message and restore the snapshot.
 
 - Test stubs have conspicuous TEST FIXTURE assembly metadata and only write
   `executed.marker` next to themselves; they do not run WinTool operations.
-  The variants are 1.0.4, 1.0.5-rc.2, 1.0.5, an inconsistent one (file
+  The variants are 1.0.4, 1.0.5-rc.3, 1.0.5, an inconsistent one (file
   1.0.5.9000, product 1.0.4) and a versionless one (linked with an empty Win32
   resource file). Compilation and kit creation never invoke their entry points.
   The `Missing` lab folder is protected and stays empty.

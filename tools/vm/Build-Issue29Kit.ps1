@@ -11,7 +11,7 @@ if ($PSVersionTable.PSEdition -ne 'Desktop' -or [IntPtr]::Size -ne 8) { throw 'U
 function Get-FixtureSpecs {
     return [ordered]@{
         OLDER=@('1.0.4.9000','1.0.4')
-        SAME=@('1.0.5.3002','1.0.5-rc.2')
+        SAME=@('1.0.5.3003','1.0.5-rc.3')
         NEWER=@('1.0.5.9000','1.0.5')
         INCONSISTENT=@('1.0.5.9000','1.0.4')
         VERSIONLESS=@('','')
@@ -53,9 +53,9 @@ if (Test-Path -LiteralPath $publish) { throw 'Output must be a fresh directory. 
 # Layout: Kit\ (zipped), Issue29-Kit.zip, Issue29-Gate.ps1 (delivered BESIDE the ZIP, never inside) and Digests.txt.
 $output=Join-Path $publish 'Kit'
 $pins=@{
-    'Universal\WinTool-by-PcNinja.exe'='42eacb2d2a553161f0d7f65b3f9c6be601581698bb591e70b51b008d3a1bf18e'
-    'Plain\WinTool-by-PcNinja.exe'='e957696c233a2d6fca3cbe7465c3d1046d8ca753083088d3a2910deba0937530'
-    'MSI\WinTool-by-PcNinja.msi'='c19923d1a177358e0bd4df32214eb7771b0908c47d1fd9e6c8d558d08c8eebfe'
+    'Universal\WinTool-by-PcNinja.exe'='f9528524405b724a6bbe16ebecb85ee99144ac3f75e675876c1cba2e113a7c9a'
+    'Plain\WinTool-by-PcNinja.exe'='7384a76170990a02dfee94f0d81978ee870534175b78ef24c84205568ab5df26'
+    'MSI\WinTool-by-PcNinja.msi'='bc7856a29cf21cb18ea390e3e244c4c5b8e1b099d3e57cde283182e6b46c5124'
 }
 foreach($relative in $pins.Keys) {
     if((Get-FileHash -LiteralPath (Join-Path $CandidateRoot $relative)).Hash -ne $pins[$relative]) {throw 'Candidate hash mismatch.'}
@@ -77,14 +77,14 @@ $stream=$app.GetManifestResourceStream('WinTool.Embedded.WinTool.Core.dll')
 if($null -eq $stream) {throw 'Core resource missing.'}
 $target=[IO.File]::Create((Join-Path $output 'Library\WinTool.Core.dll'))
 try {$stream.CopyTo($target)} finally {$target.Dispose();$stream.Dispose()}
-if((Get-FileHash -LiteralPath (Join-Path $output 'Library\WinTool.Core.dll')).Hash -ne 'c3b28e2ebddfd6c4928da8026f8281f8491272eb5a01a282e236cbe028e09d9f') {throw 'Embedded Core hash mismatch.'}
+if((Get-FileHash -LiteralPath (Join-Path $output 'Library\WinTool.Core.dll')).Hash -ne 'ab60a3ac98531e805bec552ff29e80f14fd2a001af8f27fe0239856d725e0b18') {throw 'Embedded Core hash mismatch.'}
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 foreach($variant in (Get-FixtureSpecs).Keys) {
     New-FixtureExe $compiler (Join-Path $output 'Fixtures\InstalledStub.cs') $variant (Join-Path $output ('Fixtures\'+$variant+'.exe'))
 }
 $head=(& git -C $repo rev-parse HEAD)
 if($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') {throw 'Cannot pin helper head.'}
-[pscustomobject]@{ProductHead='77d6465ae10fc374ff1d3c4cbec6a78a60f0d81b';HelperHead=$head;Run=50534722449;Version='1.0.5-rc.2';PlainSha256=$pins['Plain\WinTool-by-PcNinja.exe']} |
+[pscustomobject]@{ProductHead='ca894326c31359c18c3d34082c9685bb8eff7b89';HelperHead=$head;Run=50543748813;Version='1.0.5-rc.3';PlainSha256=$pins['Plain\WinTool-by-PcNinja.exe']} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'Candidate.json') -Encoding UTF8
 $lines=@(Get-ChildItem -LiteralPath $output -Recurse -File | Sort-Object FullName | ForEach-Object {
     (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()+'  '+$_.FullName.Substring($output.Length+1).Replace('\','/')

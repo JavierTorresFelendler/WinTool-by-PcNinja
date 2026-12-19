@@ -35,13 +35,13 @@ $script:KitFiles=@(
     'Baseline/WinTool-by-PcNinja.msi','Candidate.json','Candidate/WinTool-by-PcNinja.exe','Candidate/WinTool-by-PcNinja.msi',
     'Fixtures/INCONSISTENT.exe','Fixtures/InstalledStub.cs','Fixtures/NEWER.exe','Fixtures/OLDER.exe','Fixtures/SAME.exe','Fixtures/VERSIONLESS.exe',
     'Issue29-Launch.ps1','Library/WinTool.Core.dll','README.txt','SHA256SUMS.txt')
-# The four shipped product files (run 50534722449 and the published 1.0.4 MSI). The installed plain EXE
+# The four shipped product files (run 50543748813 and the published 1.0.4 MSI). The installed plain EXE
 # is a separate build input; it is not in the kit and the helper pins it on its own.
 $script:ProductPins=@{
-    'Candidate/WinTool-by-PcNinja.exe'='42EACB2D2A553161F0D7F65B3F9C6BE601581698BB591E70B51B008D3A1BF18E'
-    'Candidate/WinTool-by-PcNinja.msi'='C19923D1A177358E0BD4DF32214EB7771B0908C47D1FD9E6C8D558D08C8EEBFE'
+    'Candidate/WinTool-by-PcNinja.exe'='F9528524405B724A6BBE16EBECB85EE99144AC3F75E675876C1CBA2E113A7C9A'
+    'Candidate/WinTool-by-PcNinja.msi'='BC7856A29CF21CB18EA390E3E244C4C5B8E1B099D3E57CDE283182E6B46C5124'
     'Baseline/WinTool-by-PcNinja.msi'='DAFB39CAE766E6BD63B9BD8625FB44C15B6999BC9554A17858F770606F049D3D'
-    'Library/WinTool.Core.dll'='C3B28E2EBDDFD6C4928DA8026F8281F8491272EB5A01A282E236CBE028E09D9F'
+    'Library/WinTool.Core.dll'='AB60A3AC98531E805BEC552FF29E80F14FD2A001AF8F27FE0239856D725E0B18'
 }
 # Rights that let a principal change content, links, attributes, permissions or ownership.
 $script:WriteMask=[int64](2+4+16+64+256+65536+262144+524288+0x10000000+0x40000000)

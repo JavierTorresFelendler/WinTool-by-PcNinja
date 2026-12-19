@@ -232,8 +232,8 @@ if(-not $ConfirmDisposableVM -or -not $ConfirmReviewedKit) {throw 'Disposable VM
 if($PSVersionTable.PSEdition -ne 'Desktop' -or [IntPtr]::Size -ne 8) {throw 'Use 64-bit Windows PowerShell 5.1.'}
 if(($Phase -eq 'StandardUser') -eq (Is-Admin)) {throw 'Prepare/Finish/Recover require elevation; StandardUser requires a non-elevated real standard account.'}
 # Independent pins. The plain EXE is a build input installed by the candidate MSI; it is never in the kit.
-$PlainSha256='E957696C233A2D6FCA3CBE7465C3D1046D8CA753083088D3A2910DEBA0937530'
-$CoreSha256='C3B28E2EBDDFD6C4928DA8026F8281F8491272EB5A01A282E236CBE028E09D9F'
+$PlainSha256='7384A76170990A02DFEE94F0D81978EE870534175B78EF24C84205568AB5DF26'
+$CoreSha256='AB60A3AC98531E805BEC552FF29E80F14FD2A001AF8F27FE0239856D725E0B18'
 # Started only by Issue29-Gate.ps1 from the protected copy it created and verified under Program Files.
 $kit=[IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
 $kitRoot=[IO.Path]::GetDirectoryName($kit)
@@ -254,10 +254,10 @@ foreach($line in ([Text.Encoding]::ASCII.GetString($manifestBytes) -split "`r?`n
 }
 $universal=Join-Path $kit 'Candidate\WinTool-by-PcNinja.exe'
 $msi=Join-Path $kit 'Candidate\WinTool-by-PcNinja.msi'
-Assert-Hash $universal '42eacb2d2a553161f0d7f65b3f9c6be601581698bb591e70b51b008d3a1bf18e'
-Assert-Hash $msi 'c19923d1a177358e0bd4df32214eb7771b0908c47d1fd9e6c8d558d08c8eebfe'
+Assert-Hash $universal 'f9528524405b724a6bbe16ebecb85ee99144ac3f75e675876c1cba2e113a7c9a'
+Assert-Hash $msi 'bc7856a29cf21cb18ea390e3e244c4c5b8e1b099d3e57cde283182e6b46c5124'
 $candidate=Get-Content -LiteralPath (Join-Path $kit 'Candidate.json') -Raw | ConvertFrom-Json
-if($candidate.Run -ne 50534722449 -or $candidate.ProductHead -cne '77d6465ae10fc374ff1d3c4cbec6a78a60f0d81b' -or $candidate.Version -cne '1.0.5-rc.2' -or $candidate.PlainSha256 -ne $PlainSha256) {throw 'Wrong product pin.'}
+if($candidate.Run -ne 50543748813 -or $candidate.ProductHead -cne 'ca894326c31359c18c3d34082c9685bb8eff7b89' -or $candidate.Version -cne '1.0.5-rc.3' -or $candidate.PlainSha256 -ne $PlainSha256) {throw 'Wrong product pin.'}
 # Load only the exact Core assembly from the reviewed universal binary: hash the bytes, then load those same bytes.
 $library=Join-Path $kit 'Library\WinTool.Core.dll'
 $coreBytes=[IO.File]::ReadAllBytes($library)
@@ -301,7 +301,7 @@ try {
         foreach($arguments in @('--portable --json','--portable-chosen --json')) {$p=Start-Product $arguments;Assert-Exit $p 2 $arguments}
         Assert-Hash (Join-Path $kit 'Baseline\WinTool-by-PcNinja.msi') 'dafb39cae766e6bd63b9bd8625fb44c15b6999bc9554a17858f770606f049d3d'
         Run-Msi '/i' (Join-Path $kit 'Baseline\WinTool-by-PcNinja.msi') 'baseline-install'
-        Write-Host 'Expect Update 1.0.4 to 1.0.5-rc.2. Choose NO. The installed 1.0.4 window must open; leave it OPEN. No installer.'
+        Write-Host 'Expect Update 1.0.4 to 1.0.5-rc.3. Choose NO. The installed 1.0.4 window must open; leave it OPEN. No installer.'
         $p=Start-Product
         Require-Yes 'Did you choose NO, and is the installed 1.0.4 window open now, without an installer? Leave it open.'
         $processes=@(Get-CimInstance Win32_Process -Filter "Name='WinTool-by-PcNinja.exe'" | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine)

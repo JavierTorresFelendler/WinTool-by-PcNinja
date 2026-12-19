@@ -17,8 +17,8 @@ using System.Reflection;
 #elif VERSIONLESS
 // The builder links an empty Win32 resource file, so no RT_VERSION resource is emitted.
 #else
-[assembly: AssemblyFileVersion("1.0.5.3002")]
-[assembly: AssemblyInformationalVersion("1.0.5-rc.2")]
+[assembly: AssemblyFileVersion("1.0.5.3003")]
+[assembly: AssemblyInformationalVersion("1.0.5-rc.3")]
 #endif
 internal static class InstalledStub
 {

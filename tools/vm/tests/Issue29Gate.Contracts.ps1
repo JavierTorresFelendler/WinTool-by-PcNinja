@@ -292,7 +292,7 @@ try {
     if($script:KitFiles.Count -ne 14 -or @($script:KitFiles | Where-Object {$_ -like 'Fixtures/*.exe'}).Count -ne 5 -or $script:ProductPins.Count -ne 4) {throw 'Gate kit list or product pins changed shape.'};$count++
     $helperText=[IO.File]::ReadAllText($helperPath)
     foreach($pin in $script:ProductPins.Values) {if($helperText.IndexOf($pin,[StringComparison]::OrdinalIgnoreCase) -lt 0) {throw ('Helper and gate pins disagree: '+$pin)}};$count++
-    if(($script:ProductPins.Values -join '|') -match 'E957696C233A2D6FCA3CBE7465C3D1046D8CA753083088D3A2910DEBA0937530') {throw 'The plain EXE must not be a kit pin.'};$count++
+    if(($script:ProductPins.Values -join '|') -match '7384A76170990A02DFEE94F0D81978EE870534175B78EF24C84205568AB5DF26') {throw 'The plain EXE must not be a kit pin.'};$count++
     # Helper order: protection and manifest checks first, then hash the Core bytes, then load those bytes.
     $guard=$helperText.IndexOf('{Assert-NoUserWrite $path}')
     $manifest=$helperText.IndexOf('does not match the published manifest digest')

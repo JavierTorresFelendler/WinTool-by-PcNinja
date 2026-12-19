@@ -5,6 +5,7 @@ using System.Threading;
 using WinTool.WindowsUpdate.Engine;
 using WinTool.WindowsUpdate.Logic;
 using WinTool.WindowsUpdate.Model;
+using WinTool.WindowsUpdate.Platform;
 using Xunit;
 
 namespace WinTool.WindowsUpdate.Tests
@@ -205,6 +206,50 @@ namespace WinTool.WindowsUpdate.Tests
 
             Assert.Equal(RunResult.Succeeded, outcome.Result);
             Assert.Equal(1, h.Probe.ServicesStopped);
+            Assert.Equal(1, h.Probe.ServicesStarted);
+        }
+
+        [Fact]
+        public void Snooze_warns_and_continues_when_cryptsvc_dependents_have_missing_MUI()
+        {
+            var log = new ListLog();
+            var probe = new WindowsSystemProbe(log);
+            probe.TryStopForSnooze("cryptsvc", name => throw new System.ComponentModel.Win32Exception(15100));
+            Assert.Equal(EventLevel.Warning, Assert.Single(log.Entries).Item2);
+            Assert.True(log.Contains("cryptsvc stop (Win32=15100"));
+        }
+
+        [Theory]
+        [InlineData("cryptsvc", 5)]
+        [InlineData("bits", 15100)]
+        public void Other_native_stop_errors_still_abort_snooze(string service, int error)
+        {
+            var log = new ListLog();
+            var probe = new WindowsSystemProbe(log);
+            var failure = new System.ComponentModel.Win32Exception(error);
+            Assert.Same(failure, Assert.Throws<System.ComponentModel.Win32Exception>(
+                () => probe.TryStopForSnooze(service, name => throw failure)));
+            Assert.True(log.Contains(service + " stop failed"));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Partial_snooze_attempts_recovery_and_aborts_before_installation(bool recoveryFails)
+        {
+            var h = new Harness();
+            h.Probe.Activity = ActivityEvaluator.Evaluate(new[] { "TiWorker" }, false);
+            h.Probe.StopFailure = new System.ComponentModel.Win32Exception(15100, "MUI lookup failed");
+            if (recoveryFails) h.Probe.StartFailure = new InvalidOperationException("Recovery error");
+            h.Agent.Available.Add(U.Windows());
+
+            var outcome = h.Run(RunType.Manual, interactive: true, configure: r => r.OnWindowsBusy = a => BusyDecision.Snooze);
+
+            Assert.Equal(RunResult.Failed, outcome.Result);
+            Assert.True(h.Log.Contains("MUI lookup failed"));
+            Assert.Equal(recoveryFails, h.Log.Contains("Snooze recovery failed: Recovery error"));
+            Assert.Equal(1, h.Probe.ServicesStarted);
+            Assert.Empty(h.Agent.Installed);
         }
 
         [Fact]

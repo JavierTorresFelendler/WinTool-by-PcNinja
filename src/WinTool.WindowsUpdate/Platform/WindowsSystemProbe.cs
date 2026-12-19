@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -88,12 +89,22 @@ namespace WinTool.WindowsUpdate.Platform
 
         public void EnsureUpdateServicesRunning()
         {
-            foreach (var name in UpdateServices) TryStart(name);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo failure = null;
+            foreach (var name in UpdateServices)
+            {
+                try { TryStart(name); }
+                catch (Win32Exception ex)
+                {
+                    log.Write(EventIds.WindowsBusy, EventLevel.Error, $"Service {name} start failed (Win32={ex.NativeErrorCode}): {ex.Message}");
+                    failure = failure ?? System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+                }
+            }
+            failure?.Throw();
         }
 
         public void StopUpdateServices()
         {
-            foreach (var name in new[] { "UsoSvc", "wuauserv", "bits", "dosvc", "cryptsvc" }) TryStop(name);
+            foreach (var name in new[] { "UsoSvc", "wuauserv", "bits", "dosvc", "cryptsvc" }) TryStopForSnooze(name, StopOrThrow);
             System.Threading.Thread.Sleep(3000);
         }
 
@@ -163,9 +174,21 @@ namespace WinTool.WindowsUpdate.Platform
             }
         }
 
-        private void TryStop(string name)
+        internal void TryStopForSnooze(string name, Action<string> stop)
         {
-            try { StopOrThrow(name); }
+            try { stop(name); }
+            // ServiceController.Stop enumerates dependents first. A missing localized
+            // resource can prevent that enumeration. Never force-stop CryptSvc.
+            catch (Win32Exception ex) when (name == "cryptsvc" && ex.NativeErrorCode == 15100)
+            {
+                log.Write(EventIds.WindowsUpdateSnoozed, EventLevel.Warning,
+                    "Snooze skipped cryptsvc stop (Win32=15100, missing MUI resource). Continuing with service startup.");
+            }
+            catch (Win32Exception ex)
+            {
+                log.Write(EventIds.WindowsUpdateSnoozed, EventLevel.Error, $"Service {name} stop failed (Win32={ex.NativeErrorCode}): {ex.Message}");
+                throw;
+            }
             catch (Exception ex) when (ex is InvalidOperationException || ex is System.ServiceProcess.TimeoutException || ex is ArgumentException)
             {
                 log.Write(EventIds.WindowsUpdateSnoozed, EventLevel.Warning, "Service " + name + " was not stopped: " + ex.Message);

@@ -148,7 +148,20 @@ namespace WinTool.WindowsUpdate.Engine
                 }
 
                 log.Write(EventIds.WindowsUpdateSnoozed, EventLevel.Warning, "Snooze selected: stopping the Windows Update services, then starting them again for this run.");
-                probe.StopUpdateServices();
+                try
+                {
+                    probe.StopUpdateServices();
+                }
+                catch
+                {
+                    // A partial snooze may already have stopped earlier services.
+                    try { probe.EnsureUpdateServicesRunning(); }
+                    catch (Exception recovery)
+                    {
+                        log.Write(EventIds.WindowsBusy, EventLevel.Error, "Snooze recovery failed: " + recovery.Message);
+                    }
+                    throw;
+                }
             }
 
             probe.EnsureUpdateServicesRunning();

@@ -6,16 +6,6 @@ using System.Text;
 
 namespace WinTool.Core.Updates
 {
-    public enum LaunchChoice
-    {
-        /// <summary>Ask Install / Run portable; Install runs the installer (nothing installed, or an older version).</summary>
-        Ask,
-        /// <summary>When Install is chosen, start the installed copy: it is this version or newer (owner, 2026-11-07).</summary>
-        RunInstalled,
-        /// <summary>This process is the installed copy: run normally, never ask.</summary>
-        RunThis
-    }
-
     /// <summary>
     /// Registered installation identity and metadata. Universal GUI choices use UniversalLaunchPolicy (D-039).
     /// </summary>
@@ -66,13 +56,6 @@ namespace WinTool.Core.Updates
             {
                 return false;
             }
-        }
-
-        public static LaunchChoice Decide(string thisExe, string installedExe, Version installedFileVersion, Version thisFileVersion)
-        {
-            if (string.IsNullOrEmpty(installedExe) || installedFileVersion == null) return LaunchChoice.Ask;
-            if (string.Equals(Normalize(thisExe), Normalize(installedExe), StringComparison.OrdinalIgnoreCase)) return LaunchChoice.RunThis;
-            return installedFileVersion >= thisFileVersion ? LaunchChoice.RunInstalled : LaunchChoice.Ask;
         }
 
         private static string Normalize(string path)

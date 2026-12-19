@@ -50,6 +50,8 @@ namespace WinTool.App
             if (arguments == StartupArguments.UsageError)
             {
                 AppLog.Current.Warn("App", "Portable GUI flags must be used alone.");
+                Loc.Instance.SetLanguage(LanguageResolver.Resolve(null, null, CultureInfo.CurrentUICulture.Name, Loc.PseudoAllowed));
+                CommandLine.ReportPortableUsage();
                 return ExitUsage;
             }
             if (arguments == StartupArguments.CommandLine)

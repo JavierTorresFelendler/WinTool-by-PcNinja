@@ -451,6 +451,7 @@
   <data name="History_Result_Unavailable" xml:space="preserve"><value>העדכונים שנבחרו אינם זמינים</value></data>
   <data name="History_Result_Failed" xml:space="preserve"><value>נכשלה</value></data>
   <data name="History_Result_Incomplete" xml:space="preserve"><value>תועדה כפעילה; ההשלמה אינה ידועה</value></data>
+  <data name="Startup_PortableUsage" xml:space="preserve"><value>יש להפעיל את ‎--portable‎ ללא ארגומנטים נוספים.</value></data>
   <data name="Startup_UpdateInstalled" xml:space="preserve"><value>לעדכן את WinTool מגרסה ‎{0}‎ לגרסה ‎{1}‎?
 
 כן: פתיחת המתקין לעדכון.
@@ -470,7 +471,7 @@
   <data name="Startup_OlderPortableBlocked" xml:space="preserve"><value>העותק הזה (‎{0}‎) ישן מהגרסה המותקנת (‎{1}‎):
 ‎{2}‎
 
-ההפעלה במצב נייד נעצרה כדי להגן על נתוני הגרסה החדשה. יש לפתוח ישירות את העותק המותקן המוגן, או להשתמש בהורדה חדשה יותר.</value></data>
+ההפעלה במצב נייד נעצרה כדי להגן על נתוני הגרסה החדשה. כדי להמשיך, יש להוריד את הגרסה העדכנית של WinTool.</value></data>
   <data name="Startup_InstalledLaunchFailed" xml:space="preserve"><value>לא ניתן לפתוח את העותק המותקן:
 ‎{0}‎
 {1}

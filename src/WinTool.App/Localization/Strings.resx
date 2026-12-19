@@ -52,6 +52,7 @@ No: run this copy without installing.
 Cancel: close.</value></data>
   <data name="Startup_InstallFailed" xml:space="preserve"><value>The installer could not start:
 {0}</value></data>
+  <data name="Startup_PortableUsage" xml:space="preserve"><value>Use --portable on its own, without other arguments.</value></data>
   <data name="Startup_UpdateInstalled" xml:space="preserve"><value>Update WinTool from {0} to {1}?
 
 Yes: open the installer to update.
@@ -71,7 +72,7 @@ Cancel: close. Folder permissions will not be repaired.</value></data>
   <data name="Startup_OlderPortableBlocked" xml:space="preserve"><value>This copy ({0}) is older than the installed version ({1}):
 {2}
 
-Portable startup was stopped to protect data written by the newer version. Open the protected installed copy directly, or use a newer download.</value></data>
+Portable startup was stopped to protect data written by the newer version. Download the latest version of WinTool to continue.</value></data>
   <data name="Startup_InstalledLaunchFailed" xml:space="preserve"><value>The installed copy could not be opened:
 {0}
 {1}

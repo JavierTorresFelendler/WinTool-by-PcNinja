@@ -19,7 +19,7 @@ Start-Process .\WinTool-by-PcNinja.exe -ArgumentList 'update','run' -Wait -NoNew
 
 Scheduled tasks and the MSI always wait.
 
-## Universal EXE GUI launch (D-039, after 1.0.3)
+## Universal EXE GUI launch (D-039, planned for 1.0.5)
 
 With an embedded MSI, a manual launch opens a protected registered installation
 of the same or a newer version without a question. An older protected install
@@ -42,7 +42,7 @@ repaired and no install is relocated. A failed protected-copy launch shows its
 path and reason and exits 6, without falling back to an installer or Portable.
 The same code reports a blocked older GUI or a failed installer start.
 Mixing either portable marker with any other argument returns usage exit 2
-without a window. Plain EXEs without an embedded MSI retain their old launch
+and writes a usage hint to stderr without opening a window. Plain EXEs without an embedded MSI retain their old launch
 behavior; the public `--portable` option is universal-only.
 
 ## Windows Update

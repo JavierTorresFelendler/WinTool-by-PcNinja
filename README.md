@@ -19,8 +19,8 @@ original tools keep their own repositories and release lines (D-005).
 Get the files from the
 [latest release](https://github.com/JavierTorresFelendler/WinTool-by-PcNinja/releases/latest):
 
-- `WinTool-by-PcNinja.exe`: the one EXE for people. In 1.0.4, the current
-  release, it asks **Install** or **Run portable** at each start; installing
+- `WinTool-by-PcNinja.exe`: the one EXE for people. On a normal interactive
+  launch, the 1.0.4 EXE offers **Install** or **Run portable**; installing
   works offline (D-026). Planned for 1.0.5, not yet released: it opens a
   protected installed copy of the same or a newer version directly, and asks
   before updating an older one (D-039).

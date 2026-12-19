@@ -48,14 +48,20 @@ scope. Do not repeat theme/page/servicing/update-feed campaigns here.
    fixture that cannot be executed must show path/reason and exit 6. No MSI or
    portable window may open. A changed target/protection after a dialog must
    similarly stop redirection.
-6. **Invalid versus missing metadata / administrator:** a protected registered
-   EXE whose file and product versions disagree, and one with no version
-   resource, must each show the verification message with its path and exit 6
-   for a normal launch, lone `--portable`, `--portable-chosen` and self-update
-   restart intent. No chooser, MSI or portable window may open. A registered
-   folder whose EXE is missing keeps the original Install / Portable / Cancel
-   question; Cancel exits 0 with no installer. Restore the snapshot after
-   exporting evidence.
+6. **Readable invalid metadata versus missing or unreadable / administrator:**
+   - A protected, readable registered EXE whose file and product versions
+     disagree, and one with no version resource, must each show the
+     verification message with its path and exit 6 for a normal launch, lone
+     `--portable`, `--portable-chosen` and self-update restart intent. No
+     chooser, redirect, MSI or portable window may open.
+   - A registered folder whose EXE is missing keeps the original Install /
+     Portable / Cancel question; Cancel exits 0 with no installer.
+   - A registered EXE that is present but whose version read fails with an
+     access or I/O error is treated like a missing file: on a normal launch
+     expect the same question, and Cancel exits 0 with no installer. This case
+     is **manual only**; the kit has no fixture for it.
+
+   Restore the snapshot after exporting evidence.
 
 The fixture preparation must be pinned and reviewed before execution; this
 checklist alone is not a fixture script. No owner is asked to hand-edit registry
@@ -68,9 +74,10 @@ consistency, both markers, changed facts after elevation and install eligibility
 They also cover invalid metadata on protected and unprotected installs, for
 normal and portable intent: the decision blocks, install is refused, and Yes, No
 and Cancel all stop. The VM visit checks only the protected invalid-metadata
-fixtures; unprotected invalid metadata is automated evidence only.
-Expected exits at the VM: 2 for mixed GUI arguments, 6 for invalid metadata or a
-launch failure, 0 for Cancel.
+fixtures; unprotected invalid metadata is automated policy evidence only.
+Recover is covered only by kit contracts that refuse a tampered kit. Actual
+registry restoration by Recover on a VM is a separate check and is not yet
+verified.
 Tests do not execute Program, WPF, UAC, registry discovery or Process.Start.
 The app executor therefore needs exact-head source review plus the visit above;
 unit green alone is not startup acceptance. Builds without embedded MSI retain

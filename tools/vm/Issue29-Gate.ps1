@@ -274,7 +274,7 @@ if($Action -eq 'Install') {
     $installed=Install-Kit $ZipPath $ZipSha256 $ManifestSha256 $gateBytes $GateSha256 $programFiles $script:KitFiles $script:ProductPins
     Write-Host ('Kit verified and installed: '+$installed.Root)
     Write-Host ('Installed gate copy matches GateSha256: '+$installed.GateSha256)
-    Write-Host ('Next, from elevated Windows PowerShell 5.1: & "'+(Join-Path $installed.Root ('Gate\'+$script:GateName))+'" -Action Run -Phase Prepare ...')
+    Write-Host ('Next: the run bootstrap from ISSUE-29-KIT.md with $Kit='''+$installed.Root+''' and $Phase=''Prepare''. Never start the gate directly.')
     exit 0
 }
 if($Action -ne 'Run') {throw 'Use -Action Install or -Action Run.'}

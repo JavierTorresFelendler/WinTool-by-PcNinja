@@ -60,7 +60,8 @@ directly: only the bootstrap below starts it, after checking its digest.
    execute only; no inheritance), extracts those same bytes into `Kit\`, and writes
    the verified gate bytes to `Gate\`. Install succeeds only if the gate copy, read
    back from disk, equals `GateSha256` and the whole tree verifies. From now on use
-   only that copy (`<kit>\Gate\Issue29-Gate.ps1`). The bootstrap folder is
+   only that copy (`<kit>\Gate\Issue29-Gate.ps1`), and only through the run
+   bootstrap below. The bootstrap folder is
    admin-only and can stay until the snapshot is restored.
 
 Before **every** phase, including Recover, the gate re-verifies the protected copy:
@@ -75,16 +76,39 @@ constant, never on `Candidate.json`.
 
 ## Three phases, one visit
 
-`<gate>` below means `"<kit>\Gate\Issue29-Gate.ps1"`, `<M>` the published
-`ManifestSha256` and `<G>` the published `GateSha256`. Before every phase the gate
-also re-hashes its installed copy and refuses to start the helper unless it equals
-`<G>`.
+Start every phase, Recover included, only through this reviewed run bootstrap,
+never by calling the gate directly. Paste it as one block and fill in the kit folder
+the Install step printed, the phase and the full published digests. It hashes the
+installed `<kit>\Gate\Issue29-Gate.ps1` **before** starting it and stops, with no
+gate or helper code run, unless the hash equals `GateSha256`. The gate then checks
+the kit again and re-hashes its own copy before it starts the helper.
 
-1. **Administrator, elevated Windows PowerShell 5.1**, after clean rollback:
+<!-- issue29-run:start -->
+```powershell
+& { # one block: any failed check stops every later step
+   $ErrorActionPreference='Stop'
+   $Kit='<kit>'; $Phase='<Phase>'; $GateSha256='<GateSha256>'; $ManifestSha256='<ManifestSha256>'
+   $Extra=@() # Prepare only: @('-SnapshotLabel','<actual clean snapshot name>','-StandardUserName','<existing standard local account>')
+   if($PSVersionTable.PSEdition -ne 'Desktop' -or [IntPtr]::Size -ne 8) {throw 'Use 64-bit Windows PowerShell 5.1.'}
+   if($Phase -cnotin @('Prepare','StandardUser','Finish','Recover')) {throw 'Phase must be Prepare, StandardUser, Finish or Recover.'}
+   if($GateSha256 -notmatch '^[0-9A-Fa-f]{64}$') {throw 'Paste the full GateSha256. Nothing ran.'}
+   $gate=Join-Path $Kit 'Gate\Issue29-Gate.ps1'
+   $bytes=[IO.File]::ReadAllBytes($gate)
+   $sha=[Security.Cryptography.SHA256]::Create()
+   try {$actual=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')} finally {$sha.Dispose()}
+   if($actual -cne $GateSha256.ToUpperInvariant()) {throw ('Installed gate digest mismatch ('+$actual+'). Nothing ran.')}
+   & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $gate -Action Run -Phase $Phase -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 $ManifestSha256 -GateSha256 $GateSha256 @Extra
+   if($LASTEXITCODE -ne 0) {throw ('Phase '+$Phase+' did not pass (exit '+$LASTEXITCODE+'). Stop here.')}
+}
+```
+<!-- issue29-run:end -->
 
-   ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase Prepare -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M> -GateSha256 <G> -SnapshotLabel '<actual clean snapshot name>' -StandardUserName '<existing standard local account>'
-   ```
+The gate folder is admin-only, so nobody else can change the copy between the hash
+and the start.
+
+1. **Administrator, elevated Windows PowerShell 5.1**, after clean rollback: the run
+   bootstrap with `$Phase='Prepare'`, and `$Extra` set to the snapshot name and the
+   standard account as its comment shows.
 
    Follow each short prompt. Clean chooser: Cancel; deliberate Portable: close
    without operations. On the older-install question choose No first and leave
@@ -96,11 +120,8 @@ also re-hashes its installed copy and refuses to start the helper unless it equa
    confirm activation, then close it. Stop unless the helper reports
    `PREPARE_PASS_STANDARD_USER_PENDING`.
 
-2. **Sign into the named standard account**, ordinary Windows PowerShell:
-
-   ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase StandardUser -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M> -GateSha256 <G>
-   ```
+2. **Sign into the named standard account**, ordinary Windows PowerShell 5.1: the run
+   bootstrap with `$Phase='StandardUser'`.
 
    The helper first reads every token group (`whoami /groups` and the token's own
    group list). It stops if the Administrators group is present in any form,
@@ -114,11 +135,8 @@ also re-hashes its installed copy and refuses to start the helper unless it equa
    without writing executable contents: unsafe succeeds, protected is denied.
    Continue only after `STANDARD_USER_PASS`.
 
-3. **Return to administrator**, elevated Windows PowerShell 5.1:
-
-   ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase Finish -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M> -GateSha256 <G>
-   ```
+3. **Return to administrator**, elevated Windows PowerShell 5.1: the run bootstrap
+   with `$Phase='Finish'`.
 
    On unsafe-choice dialogs choose **Cancel**, and dismiss blocked/failure
    messages. Two protected fixtures carry invalid metadata (file and product
@@ -169,9 +187,9 @@ the gate's message and restore the snapshot.
   the changed-trust case, the helper briefly holds it to change the fixture's
   ACL while the Update question waits, and releases it before you answer.
 - If PowerShell is interrupted, do not launch WinTool. Restore the snapshot,
-  or first run the gate copy as administrator with `-Action Run -Phase Recover`,
-  both confirmation switches, `-ManifestSha256` and `-GateSha256`. The gate verifies the kit
-  before the helper starts. Recover only restores a recognised fixture override
+  or first, as administrator, run the run bootstrap with `$Phase='Recover'`. It
+  checks the installed gate digest before the gate starts, and the gate verifies
+  the kit before the helper starts. Recover only restores a recognised fixture override
   to the saved original value. It does not resume tests or report a PASS.
 - No processes are killed, tasks started, protection disabled, directories
   recursively deleted or foreign registry changes overwritten. Lab folders

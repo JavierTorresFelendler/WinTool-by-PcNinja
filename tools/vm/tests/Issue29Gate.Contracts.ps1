@@ -225,6 +225,52 @@ try {
     Assert-ProtectedItem $boots[0].FullName $true
     $bootUsers=@((Get-Acl -LiteralPath $boots[0].FullName).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) | Where-Object {$_.IdentityReference.Value -notin @('S-1-5-32-544','S-1-5-18')})
     if($bootUsers.Count) {throw 'Bootstrap folder must be Administrators and SYSTEM only.'};$count++
+    # Run bootstrap: the exact README block hashes the installed gate before starting it, on every phase.
+    $runMatch=[regex]::Match($readme,'<!-- issue29-run:start -->\s*```powershell\r?\n(?<code>.*?)\r?\n\s*```\s*<!-- issue29-run:end -->','Singleline')
+    if(-not $runMatch.Success) {throw 'Reviewed run bootstrap block not found in ISSUE-29-KIT.md.'}
+    $runBootstrap=$runMatch.Groups['code'].Value
+    if($runBootstrap.IndexOf('ReadAllBytes($gate)') -lt 0 -or $runBootstrap.IndexOf('ReadAllBytes($gate)') -gt $runBootstrap.IndexOf('-File $gate')) {throw 'The run bootstrap must hash the gate before starting it.'};$count++
+    $runKit=Join-Path $base 'RunKit';New-Item -ItemType Directory -Path (Join-Path $runKit 'Gate') | Out-Null
+    $runGate=Join-Path $runKit 'Gate\Issue29-Gate.ps1'
+    [IO.File]::WriteAllText($runGate,$standIn,[Text.Encoding]::ASCII)
+    function Invoke-RunBootstrap([string]$phase,[string]$digest) {
+        $file=Join-Path $base ('run-'+[Guid]::NewGuid().ToString('N')+'.ps1')
+        [IO.File]::WriteAllText($file,$runBootstrap.Replace('<kit>',$runKit).Replace('<Phase>',$phase).Replace('<GateSha256>',$digest).Replace('<ManifestSha256>',$manifestSha),[Text.Encoding]::ASCII)
+        $info=New-Object Diagnostics.ProcessStartInfo((Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'))
+        $info.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+$file+'"'
+        $info.UseShellExecute=$false;$info.WorkingDirectory=$base
+        $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+        $info.EnvironmentVariables['ISSUE29_BOOT_MARKER']=$marker
+        $process=[Diagnostics.Process]::Start($info)
+        try {$text=$process.StandardOutput.ReadToEnd()+$process.StandardError.ReadToEnd();$process.WaitForExit();return [pscustomobject]@{Code=$process.ExitCode;Text=$text}} finally {$process.Dispose()}
+    }
+    foreach($phase in @('Prepare','StandardUser','Finish','Recover')) {
+        Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+        $result=Invoke-RunBootstrap $phase $standInSha
+        if($result.Code -ne 0 -or -not (Test-Path -LiteralPath $marker)) {throw ('Run bootstrap did not start the verified gate for '+$phase+': '+$result.Text)}
+        $recorded=@(Get-Content -LiteralPath $marker)
+        if($recorded -cnotcontains $phase -or $recorded -cnotcontains '-GateSha256' -or $recorded -cnotcontains $standInSha -or $recorded -cnotcontains 'Run') {throw ('Gate did not receive Run, the phase and GateSha256: '+$phase)}
+        $count++
+    }
+    Remove-Item -LiteralPath $marker -Force
+    function Expect-RunRefusal([string]$label,[string]$phase,[string]$digest,[string]$pattern) {
+        $result=Invoke-RunBootstrap $phase $digest
+        if($result.Code -eq 0) {throw ($label+': the run bootstrap started an unverified gate.')}
+        if($result.Text -notmatch $pattern) {throw ($label+': refused for the wrong reason: '+$result.Text)}
+        if(Test-Path -LiteralPath $marker) {throw ($label+': gate code ran before its digest was verified.')}
+        $script:count++
+    }
+    [IO.File]::AppendAllText($runGate,'# changed after install')
+    foreach($phase in @('Prepare','StandardUser','Finish','Recover')) {
+        Expect-RunRefusal ('Run bootstrap with a changed installed gate / '+$phase) $phase $standInSha 'Installed gate digest mismatch'
+    }
+    [IO.File]::WriteAllText($runGate,$standIn,[Text.Encoding]::ASCII)
+    Expect-RunRefusal 'Run bootstrap with a wrong GateSha256' 'Recover' ('0'*64) 'Installed gate digest mismatch'
+    Expect-RunRefusal 'Run bootstrap with the placeholder left in' 'Finish' '<GateSha256>' 'full GateSha256'
+    Expect-RunRefusal 'Run bootstrap with an unknown phase' 'Install' $standInSha 'Phase must be'
+    Expect-RunRefusal 'Run bootstrap with the phase placeholder left in' '<Phase>' $standInSha 'Phase must be'
+    $readmeText=$readme -replace '(?s)<!-- issue29-(bootstrap|run):start -->.*?<!-- issue29-(bootstrap|run):end -->',''
+    if($readmeText -match '-File\s+<gate>|-File\s+\$gate|Issue29-Gate\.ps1"?\s+-Action') {throw 'The README still starts the gate outside the reviewed bootstraps.'};$count++
     # The gate's own re-check (defense in depth) accepts only that copy with matching bytes.
     if((Get-BytesSha256 (Read-VerifiedGate $bootGate $standInSha $bootPF)) -cne $standInSha) {throw 'Verified gate bytes lost.'};$count++
     Expect-Refusal 'Gate re-check with a wrong GateSha256' {Read-VerifiedGate $bootGate ('0'*64) $bootPF} 'GateSha256'

@@ -30,10 +30,11 @@ function Reject([scriptblock]$action,[string]$label) {
 function Require([bool]$condition,[string]$label) {if(-not $condition) {throw ('Contract failed: '+$label)};$script:count++}
 
 # Load only pure declarations from the real scripts. Their bodies never run.
-foreach($name in @('Assert-RootPath','Assert-UserProof','Fixture-Variant')) {. ([scriptblock]::Create((Get-Definition $helperAst $name).Extent.Text))}
+foreach($name in @('Assert-RootPath','Assert-UserProof','Fixture-Variant','Test-TokenWithoutAdministrators','Find-InstallerSignals','Assert-InstalledLaunch')) {. ([scriptblock]::Create((Get-Definition $helperAst $name).Extent.Text))}
 foreach($name in @('Get-Issue29Sha256','Get-Issue29Sha256Stream','Get-Issue29KitInventory','Get-Issue29ShippedPins','Read-Issue29Manifest',
     'Test-Issue29SafeAcl','Get-Issue29KitItems','Assert-Issue29Inventory','Assert-Issue29KitAcl','Assert-Issue29KitContent','Test-Issue29KitTree',
     'New-Issue29ProtectedDirectory','Install-Issue29Kit')) {. ([scriptblock]::Create((Get-Definition $verifierAst $name).Extent.Text))}
+foreach($name in @('Get-Issue29FixtureMetadata','Build-Issue29Fixture','Assert-Issue29Provenance')) {. ([scriptblock]::Create((Get-Definition $buildAst $name).Extent.Text))}
 
 # --- B1 structure: shared checks, ASCII loader input, verification before load ---
 function Get-Shared([string]$path) {
@@ -201,31 +202,107 @@ if($elevated) {
 # --- Session, user proof and fixture contracts ---
 Assert-RootPath 'C:\Program Files\PcNinja-Issue29-0123456789abcdef0123456789abcdef' 'C:\Program Files';Pass
 foreach($path in @('C:\Program Files\PcNinja-Issue29-bad','C:\Other\PcNinja-Issue29-0123456789abcdef0123456789abcdef','C:\Program Files\Other\PcNinja-Issue29-0123456789abcdef0123456789abcdef','C:\Program Files\PcNinja-Issue29-Kit','C:\Program Files\PcNinja-Issue29-State')) {Reject {Assert-RootPath $path 'C:\Program Files'} ('lab root '+$path)}
-$proof=[pscustomobject]@{RunId='run';UserSid='sid';IsAdministrator=$false;UnsafeWritable=$true;ProtectedWritable=$false;Result='PASS'}
+# --- R3: standard-user proof needs token evidence without Administrators, deny-only included ---
+$proof=[pscustomobject]@{RunId='run';UserSid='sid';IsAdministrator=$false;AdministratorsInToken=$false;TokenGroupCount=12;UnsafeWritable=$true;ProtectedWritable=$false;Result='PASS'}
 Assert-UserProof $proof 'run' 'sid';Pass
-foreach($field in @('RunId','UserSid','IsAdministrator','UnsafeWritable','ProtectedWritable','Result')) {
+Assert-UserProof ($proof | ConvertTo-Json | ConvertFrom-Json) 'run' 'sid';Pass
+foreach($field in @('RunId','UserSid','IsAdministrator','AdministratorsInToken','UnsafeWritable','ProtectedWritable','Result')) {
     $saved=$proof.$field
     $proof.$field=if($saved -is [bool]) {-not $saved} else {'wrong'}
     Reject {Assert-UserProof $proof 'run' 'sid'} ('proof field '+$field)
     $proof.$field=$saved
 }
-foreach($pair in @(@('UnsafeOlder','OLDER'),@('UnsafeSame','SAME'),@('UnsafeNewer','NEWER'),@('ProtectedNewer','NEWER'),@('Failure','SAME'),@('Changing','OLDER'))) {
+foreach($value in @(0,$null,'none')) {$proof.TokenGroupCount=$value;Reject {Assert-UserProof $proof 'run' 'sid'} ('token group count '+$value)}
+$proof.TokenGroupCount=12
+$proof.AdministratorsInToken='False';Reject {Assert-UserProof $proof 'run' 'sid'} 'token flag must be a real boolean';$proof.AdministratorsInToken=$false
+$legacy=[pscustomobject]@{RunId='run';UserSid='sid';IsAdministrator=$false;UnsafeWritable=$true;ProtectedWritable=$false;Result='PASS'}
+Reject {Assert-UserProof $legacy 'run' 'sid'} 'proof without token evidence'
+$csv=@('"Everyone","Well-known group","S-1-1-0","Mandatory group, Enabled by default, Enabled group"','"BUILTIN\Users","Alias","S-1-5-32-545","Mandatory group, Enabled by default, Enabled group"')
+$rows=@($csv | ConvertFrom-Csv -Header 'Name','Type','Sid','Attributes')
+Require (Test-TokenWithoutAdministrators $rows) 'standard token accepted'
+$denyOnly=@(($csv+'"BUILTIN\Administrators","Alias","S-1-5-32-544","Group used for deny only"') | ConvertFrom-Csv -Header 'Name','Type','Sid','Attributes')
+Require (-not (Test-TokenWithoutAdministrators $denyOnly)) 'UAC-filtered (deny-only) administrator rejected'
+$enabled=@(($csv+'"BUILTIN\Administrators","Alias","S-1-5-32-544","Mandatory group, Enabled by default, Enabled group, Group owner"') | ConvertFrom-Csv -Header 'Name','Type','Sid','Attributes')
+Require (-not (Test-TokenWithoutAdministrators $enabled)) 'administrator token rejected'
+Reject {Test-TokenWithoutAdministrators @()} 'no token evidence'
+Reject {Test-TokenWithoutAdministrators @($null)} 'null token evidence'
+Reject {Test-TokenWithoutAdministrators @($rows[1])} 'token evidence without Everyone'
+$helperText=[IO.File]::ReadAllText($helper)
+Require ($helperText -match 'whoami\.exe''\) /groups /fo csv /nh' -and $helperText -match 'AdministratorsInToken=\(-not \$adminFree\)') 'StandardUser records whoami token groups in the proof'
+
+# --- R2: positive 1.0.4 evidence and launch-specific installer signals ---
+$launcher=4242;$installedPath='C:\Program Files\PcNinja\WinTool\WinTool-by-PcNinja.exe'
+function P([string]$name,[int]$id,[int]$parent,[string]$path,[string]$line) {[pscustomobject]@{Name=$name;ProcessId=$id;ParentProcessId=$parent;ExecutablePath=$path;CommandLine=$line}}
+$own=P 'WinTool-by-PcNinja.exe' 5000 $launcher $installedPath ('"'+$installedPath+'"')
+Assert-InstalledLaunch @($own) $installedPath $launcher;Pass
+Reject {Assert-InstalledLaunch @() $installedPath $launcher} 'no installed process'
+Reject {Assert-InstalledLaunch @((P 'WinTool-by-PcNinja.exe' 5000 999 $installedPath '')) $installedPath $launcher} 'installed process from another parent'
+Reject {Assert-InstalledLaunch @((P 'WinTool-by-PcNinja.exe' 5000 $launcher 'C:\Users\Public\WinTool-by-PcNinja.exe' '')) $installedPath $launcher} 'other copy started'
+Reject {Assert-InstalledLaunch @($own,(P 'WinTool-by-PcNinja.exe' 5001 $launcher $installedPath '')) $installedPath $launcher} 'two installed processes'
+Require (@(Find-InstallerSignals @('WinTool-Install-a') @('WinTool-Install-a') @($own,(P 'msiexec.exe' 77 4 'C:\Windows\System32\msiexec.exe' 'msiexec.exe /V')) $launcher).Count -eq 0) 'unrelated Windows Installer work ignored'
+Require (@(Find-InstallerSignals @() @('WinTool-Install-b') @() $launcher).Count -eq 1) 'new extracted installer folder flagged'
+Require (@(Find-InstallerSignals @() @() @((P 'msiexec.exe' 77 $launcher '' 'msiexec /i x.msi')) $launcher).Count -eq 1) 'msiexec child of the launch flagged'
+Require (@(Find-InstallerSignals @() @() @((P 'msiexec.exe' 77 4 '' 'msiexec /i "C:\Temp\WinTool-Install-c\WinTool.msi"')) $launcher).Count -eq 1) 'msiexec on an extracted folder flagged'
+$olderNo=(Get-Definition $helperAst 'Observe-OlderNo').Extent.Text
+Require ($olderNo.IndexOf('Require-Yes') -lt $olderNo.IndexOf('Assert-InstalledLaunch') -and $olderNo.IndexOf('Assert-InstalledLaunch') -lt $olderNo.IndexOf('Close the installed') -and $olderNo.IndexOf('Find-InstallerSignals') -lt $olderNo.IndexOf('Close the installed')) 'older-no captures the open 1.0.4 process and installer signals before it is closed'
+Require ($helperText -match '(?m)^\s+Observe-OlderNo\r?$' -and $helperText -notmatch "Observe-Product 'older-no'") 'older-no no longer rests on exit 0 alone'
+Require ((Get-Definition $helperAst 'Fixture-Case').Extent.Text -match 'Assert-NoInstallerSignals') 'every fixture case checks launch-specific installer signals'
+
+# --- R1: fixture names, variants and Finish coverage ---
+foreach($pair in @(@('UnsafeOlder','OLDER'),@('UnsafeSame','SAME'),@('UnsafeNewer','NEWER'),@('ProtectedNewer','NEWER'),@('Failure','SAME'),@('Changing','OLDER'),
+    @('ProtectedInconsistent','INCONSISTENT'),@('ProtectedVersionless','VERSIONLESS'),@('Missing','MISSING'))) {
     Require ((Fixture-Variant $pair[0]) -ceq $pair[1]) ('fixture variant '+$pair[0])
 }
-Reject {Fixture-Variant 'Unknown'} 'unknown fixture'
-$null=Get-Definition $buildAst 'Import-Issue29Definitions';Pass
-# Compile and read PE resource metadata; NEVER invoke these fixture executables.
+foreach($name in @('Unknown','missing','UnsafeMissing')) {Reject {Fixture-Variant $name} ('unknown fixture '+$name)}
+Require ($helperText -match "FixtureNames=@\('UnsafeOlder','UnsafeSame','UnsafeNewer','ProtectedNewer','Failure','Changing','ProtectedInconsistent','ProtectedVersionless','Missing'\)") 'session lists every fixture'
+Require ($helperText -match "foreach\(\`$name in @\('ProtectedInconsistent','ProtectedVersionless'\)\)" -and $helperText -match "foreach\(\`$flag in @\('','--portable','--portable-chosen'\)\) \{Fixture-Case \`$name \`$flag 6 " -and
+    $helperText -match "Fixture-Case \`$name '' 6 '[^']+' \`$true") 'versionless and inconsistent each expect exit 6 for normal, portable, portable-chosen and restart intent'
+Require ($helperText -match "Fixture-Case 'Missing' '' 0 ") 'missing registered file reaches the chooser and Cancel returns 0'
+Require ((Get-Definition $helperAst 'Assert-Fixture').Extent.Text -match "-ceq 'MISSING'") 'missing fixture is checked as an empty protected folder'
+
+# --- R4: builder provenance from a clean checkout, with repository line-ending rules ---
+$repo=Join-Path $temp 'Repo';New-Item -ItemType Directory -Path $repo | Out-Null
+& git -C $repo init -q;if($LASTEXITCODE -ne 0) {throw 'git init failed.'}
+[IO.File]::WriteAllText((Join-Path $repo '.gitattributes'),"*.ps1 text eol=crlf`n*.md text eol=lf`n")
+[IO.File]::WriteAllText((Join-Path $repo 'tool.ps1'),"Write-Host 'a'`r`nWrite-Host 'b'`r`n")
+[IO.File]::WriteAllText((Join-Path $repo 'doc.md'),"# doc`n")
+& git -C $repo add -A;& git -C $repo -c user.name=contract -c user.email=contract@example.invalid -c commit.gpgsign=false commit -q -m fixture
+if($LASTEXITCODE -ne 0) {throw 'git commit failed.'}
+$copyDir=Join-Path $temp 'Copies';New-Item -ItemType Directory -Path $copyDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $repo 'tool.ps1') -Destination (Join-Path $copyDir 'tool.ps1')
+Copy-Item -LiteralPath (Join-Path $repo 'doc.md') -Destination (Join-Path $copyDir 'README.txt')
+$copies=@([pscustomobject]@{Repo='tool.ps1';Copy=(Join-Path $copyDir 'tool.ps1')},[pscustomobject]@{Repo='doc.md';Copy=(Join-Path $copyDir 'README.txt')})
+$pinned=Assert-Issue29Provenance $repo $copies
+Require ($pinned -ceq [string](& git -C $repo rev-parse HEAD)) 'clean checkout pins HEAD'
+[IO.File]::WriteAllText((Join-Path $copyDir 'tool.ps1'),"Write-Host 'a'`nWrite-Host 'b'`n")
+$null=Assert-Issue29Provenance $repo $copies;Pass
+[IO.File]::WriteAllText((Join-Path $copyDir 'tool.ps1'),"Write-Host 'a'`r`nWrite-Host 'c'`r`n")
+Reject {Assert-Issue29Provenance $repo $copies} 'copied helper differs from HEAD'
+Copy-Item -LiteralPath (Join-Path $repo 'tool.ps1') -Destination (Join-Path $copyDir 'tool.ps1') -Force
+Reject {Assert-Issue29Provenance $repo @([pscustomobject]@{Repo='untracked.ps1';Copy=(Join-Path $copyDir 'tool.ps1')})} 'copy of an untracked path'
+[IO.File]::WriteAllText((Join-Path $repo 'new.txt'),'x')
+Reject {Assert-Issue29Provenance $repo $copies} 'untracked file in the checkout'
+Remove-Item -LiteralPath (Join-Path $repo 'new.txt')
+[IO.File]::AppendAllText((Join-Path $repo 'doc.md'),"more`n")
+Reject {Assert-Issue29Provenance $repo $copies} 'modified tracked file in the checkout'
+$builderText=[IO.File]::ReadAllText($build)
+Require ($builderText -match "head=Assert-Issue29Provenance \`$repo" -and @([regex]::Matches($builderText,'rev-parse HEAD')).Count -eq 1) 'builder pins HelperHead only through the provenance check'
+
+# --- R5: lease wording ---
+$readmeText=[IO.File]::ReadAllText($readme)
+Require ($readmeText -notmatch 'no lease is held during product launches' -and $readmeText -match 'Update dialog is already open') 'README describes the changed-trust lease exception'
+
+# --- Fixture PE metadata, including the two invalid-metadata fixtures. Compiled, never invoked. ---
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $stub=Join-Path $PSScriptRoot '..\fixtures\Issue29-InstalledStub.cs'
 $pe=Join-Path $temp 'PE';New-Item -ItemType Directory -Path $pe | Out-Null
-foreach($variant in @('OLDER','SAME','NEWER')) {
-    $exe=Join-Path $pe ($variant+'.exe')
-    & $compiler /nologo /target:winexe /optimize+ ('/define:'+$variant) ('/out:'+$exe) $stub
-    if($LASTEXITCODE -ne 0) {throw 'Fixture metadata contract compilation failed.'}
-    $version=(Get-Item -LiteralPath $exe).VersionInfo
-    $expected=if($variant -eq 'OLDER') {'1.0.4.9000'} elseif($variant -eq 'NEWER') {'1.0.5.9000'} else {'1.0.5.3002'}
-    $product=if($variant -eq 'OLDER') {'1.0.4'} elseif($variant -eq 'NEWER') {'1.0.5'} else {'1.0.5-rc.2'}
-    Require ($version.FileVersion -ceq $expected -and $version.ProductVersion -ceq $product -and $version.ProductName -like '*TEST FIXTURE*') ('fixture PE metadata '+$variant)
+foreach($variant in @('OLDER','SAME','NEWER','INCONSISTENT','VERSIONLESS')) {
+    Build-Issue29Fixture $compiler $stub $variant (Join-Path $pe ($variant+'.exe')) $pe;Pass
 }
+$inconsistent=(Get-Item -LiteralPath (Join-Path $pe 'INCONSISTENT.exe')).VersionInfo
+Require ($inconsistent.ProductVersion -ceq '1.0.4' -and $inconsistent.FileVersion -ceq '1.0.5.9000' -and $inconsistent.ProductName -like '*TEST FIXTURE*') 'inconsistent fixture: readable, product 1.0.4 with file 1.0.5.9000'
+$versionless=(Get-Item -LiteralPath (Join-Path $pe 'VERSIONLESS.exe')).VersionInfo
+Require ([string]::IsNullOrEmpty($versionless.ProductVersion) -and [string]::IsNullOrEmpty($versionless.FileVersion)) 'versionless fixture has no version resource'
+Reject {Build-Issue29Fixture $compiler $stub 'MISSING' (Join-Path $pe 'MISSING.exe') $pe} 'unknown fixture variant'
 Require (@(Get-ChildItem -LiteralPath $temp -Recurse -Filter 'executed.marker' -File).Count -eq 0) 'no fixture executed'
 Write-Host ('Issue29 helper contracts PASS: '+$count+' cases. '+$aclNote+'. No registry, product Main, kit phase or fixture entry point invoked. Temporary folder: '+$temp)

@@ -11,7 +11,7 @@ function Get-Issue29Sha256([byte[]]$bytes) {
 function Get-Issue29KitInventory {
     # Every file the kit may contain besides SHA256SUMS.txt. Anything else is rejected.
     return @('Baseline/WinTool-by-PcNinja.msi','Candidate.json','Candidate/WinTool-by-PcNinja.exe','Candidate/WinTool-by-PcNinja.msi',
-        'Fixtures/InstalledStub.cs','Fixtures/NEWER.exe','Fixtures/OLDER.exe','Fixtures/SAME.exe',
+        'Fixtures/INCONSISTENT.exe','Fixtures/InstalledStub.cs','Fixtures/NEWER.exe','Fixtures/OLDER.exe','Fixtures/SAME.exe','Fixtures/VERSIONLESS.exe',
         'Issue29-Launch.ps1','Library/WinTool.Core.dll','README.txt')
 }
 function Get-Issue29ShippedPins {

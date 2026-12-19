@@ -71,8 +71,11 @@ refused. Loading only defines functions.
    ```
 
    Follow each short prompt. Clean chooser: Cancel; deliberate Portable: close
-   without operations. On the older-install question choose No first, then Yes
-   on the next launch. Finish that application installer with scheduling **off**.
+   without operations. On the older-install question choose No first and
+   **leave the installed 1.0.4 window open** until the helper asks you to close
+   it: the helper records that this launch started the installed 1.0.4 process
+   and that it started no installer. Then choose Yes on the next launch. Finish
+   that application installer with scheduling **off**.
    For a same-version redirect, leave the installed window open when asked,
    confirm activation, then close it. Stop unless the helper reports
    `PREPARE_PASS_STANDARD_USER_PENDING`.
@@ -89,7 +92,10 @@ refused. Loading only defines functions.
    On the separate cancellation case decline UAC. No alternative window or
    installer should open. The helper opens fixture EXEs for ReadWrite access
    without writing executable contents: unsafe succeeds, protected is denied.
-   Continue only after `STANDARD_USER_PASS`.
+   It also records every token group from `whoami /groups`. If the token holds
+   Administrators in any form, including a deny-only (UAC-filtered) entry, or
+   the group list cannot be read, the phase fails. Continue only after
+   `STANDARD_USER_PASS`.
 
 3. **Return to administrator**, elevated PowerShell, load the verifier and run:
 
@@ -98,7 +104,12 @@ refused. Loading only defines functions.
    ```
 
    On unsafe-choice dialogs choose **Cancel**, and dismiss blocked/failure
-   messages. The changed-trust case is two prompts: leave Update open; press
+   messages. The two invalid-metadata fixtures (no version resource, and
+   product 1.0.4 with file version 1.0.5.9000) each show the version-data block
+   four times: normal launch, `--portable`, `--portable-chosen` and the
+   self-update restart intent. Each must exit 6. A registered folder with no EXE
+   must show the original Install / Portable / Cancel chooser: choose Cancel
+   (exit 0). The changed-trust case is two prompts: leave Update open; press
    YES in PowerShell; then choose No in the application and dismiss its error.
    No fixture installer/Portable selection is intended. Final expected result:
    `SCOPED_LAUNCH_PASS`, after candidate uninstall and zero own tasks.
@@ -123,8 +134,15 @@ The kit folder accepts no new files: any extra item fails the next phase.
 
 - Test stubs have conspicuous TEST FIXTURE assembly metadata and only write
   `executed.marker` next to themselves; they do not run WinTool operations.
-  The three versions are 1.0.4, 1.0.5-rc.2 and 1.0.5. Compilation and kit
+  The versions are 1.0.4, 1.0.5-rc.2 and 1.0.5, plus two invalid-metadata
+  stubs: `INCONSISTENT` (product 1.0.4, file 1.0.5.9000) and `VERSIONLESS`
+  (built with an empty Win32 resource, so it has no version resource). The
+  `Missing` case registers an empty protected folder. Compilation and kit
   creation never invoke their entry points.
+- Every fixture case checks for installer activity caused by that launch only:
+  a new `WinTool-Install-*` folder in the administrator's temp folder, or an
+  `msiexec.exe` that the launch started or whose command line names such a
+  folder. Unrelated Windows Installer work is not flagged.
 - A fresh GUID directory directly under Program Files holds the session and
   stubs. Administrators/SYSTEM own it; Users read it. Only unsafe subfolders
   and `UserEvidence` grant Modify. The helper never repairs existing paths.
@@ -139,7 +157,11 @@ The kit folder accepts no new files: any extra item fails the next phase.
 - Registry writes touch only the existing 64-bit `InstallFolder` value. Its
   original value/type are stored in the protected session. Each case restores
   them in finally, plus an outer recovery finally. Short Core operation leases
-  cover fixture/registry changes; **no lease is held during product launches**.
+  cover fixture/registry changes and are released before each product launch,
+  with one exception: in the changed-trust case the helper takes a short lease
+  for the fixture ACL change while the product's Update dialog is already open.
+  The product takes no operation lock before that decision, so the lease
+  neither blocks nor steers it.
 - If PowerShell is interrupted, do not launch WinTool. Restore the snapshot,
   or first load the verifier as administrator and run `Invoke-Issue29Kit -Phase
   Recover` with the manifest digest and both confirmation switches. It verifies
@@ -167,6 +189,9 @@ Use 64-bit Windows PowerShell 5.1 with `tools/vm/Build-Issue29Kit.ps1` and expli
 `-BaselineMsi` (published 1.0.4), and fresh `-OutputDirectory`. It hash-checks the
 inputs, extracts Core reflection-only, compiles harmless stubs, copies the
 reviewed helper/readme, checks the kit against the verifier inventory and writes
-metadata plus SHA256SUMS. It then writes `Issue29-Kit.zip`, a copy of
+metadata plus SHA256SUMS. It refuses an output folder inside the repository,
+requires an empty `git status --porcelain`, and compares every copied source
+with `git hash-object --path=<repo path>` against `git rev-parse HEAD:<repo path>`,
+so checkout line endings are handled by the repository's own rules. It then writes `Issue29-Kit.zip`, a copy of
 `Issue29-Verify.ps1` beside it and `DIGESTS.txt`. Never run the VM helper,
 candidate or MSI on the build PC. The three digests belong in the review packet.

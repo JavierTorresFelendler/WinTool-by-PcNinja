@@ -127,8 +127,18 @@ namespace WinTool.WindowsUpdate.Tests
 
         public WindowsUpdateActivity GetActivity() => Activity;
         public NetworkReadiness CheckNetwork() => new NetworkReadiness(NetworkReady, NetworkReady ? "OK" : "No such host", NetworkReady ? "OK" : "Unable to connect");
-        public void EnsureUpdateServicesRunning() => ServicesStarted++;
-        public void StopUpdateServices() => ServicesStopped++;
+        public Exception StartFailure { get; set; }
+        public void EnsureUpdateServicesRunning()
+        {
+            ServicesStarted++;
+            if (StartFailure != null) throw StartFailure;
+        }
+        public Exception StopFailure { get; set; }
+        public void StopUpdateServices()
+        {
+            ServicesStopped++;
+            if (StopFailure != null) throw StopFailure;
+        }
 
         public static PendingRestartState PendingNow() =>
             new PendingRestartState(new[] { PendingRestartEvaluator.CbsReason }, new string[0], new FileRenameOperation[0]);

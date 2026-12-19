@@ -452,7 +452,9 @@ Cancelar: no hacer nada.</value></data>
   <data name="History_Result_Failed" xml:space="preserve"><value>Fallida</value></data>
   <data name="History_Result_Incomplete" xml:space="preserve"><value>Registrada en curso; finalización desconocida</value></data>
   <data name="Startup_InvalidInstalledMetadata" xml:space="preserve"><value>No se pudo verificar la versión instalada de WinTool. Comprueba la instalación antes de volver a intentarlo.
-{0}</value><comment>needs review</comment></data>
+{0}
+
+Para comprobarla, busca WinTool by PcNinja en Configuración de Windows, en Aplicaciones. Usa una opción de reparación solo si Windows la ofrece. Esta copia no ha cambiado, instalado ni reinstalado nada.</value><comment>needs review</comment></data>
   <data name="Startup_PortableUsage" xml:space="preserve"><value>Usa --portable sin otros argumentos.</value><comment>needs review</comment></data>
   <data name="Startup_UpdateInstalled" xml:space="preserve"><value>¿Actualizar WinTool de {0} a {1}?
 

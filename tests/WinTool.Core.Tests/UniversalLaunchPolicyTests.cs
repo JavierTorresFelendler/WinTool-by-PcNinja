@@ -142,11 +142,14 @@ namespace WinTool.Core.Tests
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void Invalid_version_on_present_executable_cannot_authorize_portable_or_install(bool portable)
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        public void Invalid_version_on_present_executable_cannot_authorize_portable_or_install(bool trusted, bool portable)
         {
-            var facts = Facts(null, true, portable);
+            // An unprotected folder still blocks: an untrusted file yields neither a version nor launch consent.
+            var facts = Facts(null, trusted, portable);
             facts.InvalidInstalledMetadata = true;
             Assert.Equal(UniversalLaunch.BlockInvalidMetadata, UniversalLaunchPolicy.Decide(facts));
             Assert.False(UniversalLaunchPolicy.CanInstall(facts));

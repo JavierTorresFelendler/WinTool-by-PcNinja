@@ -452,7 +452,9 @@
   <data name="History_Result_Failed" xml:space="preserve"><value>נכשלה</value></data>
   <data name="History_Result_Incomplete" xml:space="preserve"><value>תועדה כפעילה; ההשלמה אינה ידועה</value></data>
   <data name="Startup_InvalidInstalledMetadata" xml:space="preserve"><value>לא ניתן לאמת את הגרסה המותקנת של WinTool. יש לבדוק את ההתקנה לפני ניסיון נוסף.
-‎{0}‎</value></data>
+‎{0}‎
+
+לבדיקה, יש לחפש את WinTool by PcNinja בהגדרות Windows, תחת יישומים. יש להשתמש באפשרות תיקון שם רק אם Windows מציע אותה. עותק זה לא שינה, לא התקין ולא התקין מחדש דבר.</value></data>
   <data name="Startup_PortableUsage" xml:space="preserve"><value>יש להפעיל את ‎--portable‎ ללא ארגומנטים נוספים.</value></data>
   <data name="Startup_UpdateInstalled" xml:space="preserve"><value>לעדכן את WinTool מגרסה ‎{0}‎ לגרסה ‎{1}‎?
 

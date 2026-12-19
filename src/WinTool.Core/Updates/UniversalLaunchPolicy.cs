@@ -4,7 +4,7 @@ using System.Linq;
 namespace WinTool.Core.Updates
 {
     public enum StartupArguments { DefaultGui, PortableGui, CommandLine, UsageError }
-    public enum UniversalLaunch { RunCurrent, AskInstall, OpenInstalled, AskUpdate, AskUnprotected, BlockOlder }
+    public enum UniversalLaunch { RunCurrent, AskInstall, OpenInstalled, AskUpdate, AskUnprotected, BlockOlder, BlockInvalidMetadata }
     public enum LaunchAnswer { Cancel, Yes, No }
     public enum LaunchAction { Stop, RunCurrent, OpenInstalled, Install }
 
@@ -17,6 +17,7 @@ namespace WinTool.Core.Updates
         public bool PortableIntent { get; set; }
         public Version CurrentVersion { get; set; }
         public Version InstalledVersion { get; set; }
+        public bool InvalidInstalledMetadata { get; set; }
         public bool InstalledProtected { get; set; }
     }
 
@@ -42,6 +43,7 @@ namespace WinTool.Core.Updates
         {
             if (facts == null) throw new ArgumentNullException(nameof(facts));
             if (!facts.HasInstaller || facts.IsInstalledSelf) return UniversalLaunch.RunCurrent;
+            if (facts.InvalidInstalledMetadata) return UniversalLaunch.BlockInvalidMetadata;
             var known = facts.InstalledVersion != null;
             var older = known && (facts.CurrentVersion == null || facts.InstalledVersion > facts.CurrentVersion);
             // Applies even to internal markers, restart intent and protected managed workers.
@@ -75,7 +77,7 @@ namespace WinTool.Core.Updates
             }
         }
 
-        public static bool CanInstall(UniversalLaunchFacts facts) => facts.HasInstaller && facts.CurrentVersion != null &&
+        public static bool CanInstall(UniversalLaunchFacts facts) => facts.HasInstaller && !facts.InvalidInstalledMetadata && facts.CurrentVersion != null &&
             (facts.InstalledVersion == null || facts.CurrentVersion > facts.InstalledVersion);
     }
 }

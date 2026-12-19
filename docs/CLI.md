@@ -24,8 +24,10 @@ Scheduled tasks and the MSI always wait.
 With an embedded MSI, a manual launch opens a protected registered installation
 of the same or a newer version without a question. An older protected install
 gets an Update question: Yes opens the installer, No opens that installed copy,
-Cancel closes. With no readable installation, Install / Run portable / Cancel
-remains available. Only explicit consent starts the installer.
+Cancel closes. With a missing or unreadable executable, Install / Run portable / Cancel
+remains available. If the EXE is readable but version metadata is absent or inconsistent,
+the universal GUI stops with exit 6 before using machine data or starting an installer.
+Only explicit consent starts the installer.
 
 Use `WinTool-by-PcNinja.exe --portable` alone for deliberate portable GUI intent.
 The internal `--portable-chosen` marker and a self-update restart carry the same

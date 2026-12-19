@@ -10,6 +10,12 @@ using System.Reflection;
 #elif NEWER
 [assembly: AssemblyFileVersion("1.0.5.9000")]
 [assembly: AssemblyInformationalVersion("1.0.5")]
+#elif INCONSISTENT
+// Readable but inconsistent: product 1.0.4 with a 1.0.5 file version.
+[assembly: AssemblyFileVersion("1.0.5.9000")]
+[assembly: AssemblyInformationalVersion("1.0.4")]
+#elif VERSIONLESS
+// Built with an empty /win32res file, so the PE has no version resource at all.
 #else
 [assembly: AssemblyFileVersion("1.0.5.3002")]
 [assembly: AssemblyInformationalVersion("1.0.5-rc.2")]

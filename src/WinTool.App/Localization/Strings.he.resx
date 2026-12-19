@@ -451,8 +451,9 @@
   <data name="History_Result_Unavailable" xml:space="preserve"><value>העדכונים שנבחרו אינם זמינים</value></data>
   <data name="History_Result_Failed" xml:space="preserve"><value>נכשלה</value></data>
   <data name="History_Result_Incomplete" xml:space="preserve"><value>תועדה כפעילה; ההשלמה אינה ידועה</value></data>
-  <data name="Startup_InvalidInstalledMetadata" xml:space="preserve"><value>לא ניתן לאמת את הגרסה המותקנת של WinTool. יש לבדוק את ההתקנה לפני ניסיון נוסף.
-‎{0}‎</value></data>
+  <data name="Startup_InvalidInstalledMetadata" xml:space="preserve"><value>לא ניתן לאמת את הגרסה המותקנת של WinTool, ולכן שום דבר לא הופעל או הותקן:
+‎{0}‎
+יש לבקש ממנהל המערכת לבדוק את העותק המותקן הזה, או להסיר את WinTool דרך הגדרות &gt; אפליקציות לפני התקנה מחדש.</value></data>
   <data name="Startup_PortableUsage" xml:space="preserve"><value>יש להפעיל את ‎--portable‎ ללא ארגומנטים נוספים.</value></data>
   <data name="Startup_UpdateInstalled" xml:space="preserve"><value>לעדכן את WinTool מגרסה ‎{0}‎ לגרסה ‎{1}‎?
 

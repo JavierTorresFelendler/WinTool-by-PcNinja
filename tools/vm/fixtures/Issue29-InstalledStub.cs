@@ -10,6 +10,12 @@ using System.Reflection;
 #elif NEWER
 [assembly: AssemblyFileVersion("1.0.5.9000")]
 [assembly: AssemblyInformationalVersion("1.0.5")]
+#elif INCONSISTENT
+// File version says 1.0.5 stable while the product version says 1.0.4: the product must refuse it.
+[assembly: AssemblyFileVersion("1.0.5.9000")]
+[assembly: AssemblyInformationalVersion("1.0.4")]
+#elif VERSIONLESS
+// The builder links an empty Win32 resource file, so no RT_VERSION resource is emitted.
 #else
 [assembly: AssemblyFileVersion("1.0.5.3002")]
 [assembly: AssemblyInformationalVersion("1.0.5-rc.2")]

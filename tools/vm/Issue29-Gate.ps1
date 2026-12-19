@@ -30,7 +30,7 @@ $script:GateName='Issue29-Gate.ps1'
 # Every file the kit may contain. Anything else, or anything missing, is refused.
 $script:KitFiles=@(
     'Baseline/WinTool-by-PcNinja.msi','Candidate.json','Candidate/WinTool-by-PcNinja.exe','Candidate/WinTool-by-PcNinja.msi',
-    'Fixtures/InstalledStub.cs','Fixtures/NEWER.exe','Fixtures/OLDER.exe','Fixtures/SAME.exe',
+    'Fixtures/INCONSISTENT.exe','Fixtures/InstalledStub.cs','Fixtures/NEWER.exe','Fixtures/OLDER.exe','Fixtures/SAME.exe','Fixtures/VERSIONLESS.exe',
     'Issue29-Launch.ps1','Library/WinTool.Core.dll','README.txt','SHA256SUMS.txt')
 # The four shipped product files (run 50534722449 and the published 1.0.4 MSI). The installed plain EXE
 # is a separate build input; it is not in the kit and the helper pins it on its own.

@@ -59,8 +59,11 @@ constant, never on `Candidate.json`.
    ```
 
    Follow each short prompt. Clean chooser: Cancel; deliberate Portable: close
-   without operations. On the older-install question choose No first, then Yes
-   on the next launch. Finish that application installer with scheduling **off**.
+   without operations. On the older-install question choose No first and leave
+   the installed 1.0.4 window open: the helper records the running processes and
+   requires the installed path at file version 1.0.4.9000, with no installer
+   started by that launch. Close it when asked, then choose Yes on the next
+   launch. Finish that application installer with scheduling **off**.
    For a same-version redirect, leave the installed window open when asked,
    confirm activation, then close it. Stop unless the helper reports
    `PREPARE_PASS_STANDARD_USER_PENDING`.
@@ -70,6 +73,11 @@ constant, never on `Candidate.json`.
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate> -Action Run -Phase StandardUser -ConfirmDisposableVM -ConfirmReviewedKit -ManifestSha256 <M>
    ```
+
+   The helper first reads every token group (`whoami /groups` and the token's own
+   group list). It stops if the Administrators group is present in any form,
+   including the deny-only group of a UAC-filtered administrator, or if the list
+   cannot be read. The proof records that list.
 
    For the first redirect approve the normal UAC prompt with the VM administrator
    credentials; observe the installed window and activation, then close it.
@@ -85,8 +93,15 @@ constant, never on `Candidate.json`.
    ```
 
    On unsafe-choice dialogs choose **Cancel**, and dismiss blocked/failure
-   messages. The changed-trust case is two prompts: leave Update open; press
-   YES in PowerShell; then choose No in the application and dismiss its error.
+   messages. Two protected fixtures carry invalid metadata (file and product
+   versions disagree; no version resource at all). Each is launched normally,
+   with `--portable`, with `--portable-chosen` and as a restart, and must show
+   the verification message and exit 6 every time. A registered folder whose EXE
+   is missing must show the original Install / Portable / Cancel question;
+   choose Cancel (exit 0). After every fixture launch the helper also checks
+   that the launch started no installer. The changed-trust case is two prompts:
+   leave Update open; press YES in PowerShell; then choose No in the application
+   and dismiss its error.
    No fixture installer/Portable selection is intended. Final expected result:
    `SCOPED_LAUNCH_PASS`, after candidate uninstall and zero own tasks.
    Return the Prepare and Finish ZIPs from `<kit>\Evidence` privately; Finish
@@ -100,8 +115,10 @@ the gate's message and restore the snapshot.
 
 - Test stubs have conspicuous TEST FIXTURE assembly metadata and only write
   `executed.marker` next to themselves; they do not run WinTool operations.
-  The three versions are 1.0.4, 1.0.5-rc.2 and 1.0.5. Compilation and kit
-  creation never invoke their entry points.
+  The variants are 1.0.4, 1.0.5-rc.2, 1.0.5, an inconsistent one (file
+  1.0.5.9000, product 1.0.4) and a versionless one (linked with an empty Win32
+  resource file). Compilation and kit creation never invoke their entry points.
+  The `Missing` lab folder is protected and stays empty.
 - Two fresh GUID folders directly under Program Files: the gate's kit folder
   (`Kit\` immutable inputs, `Gate\`, `State\` with the admin-only session
   pointer, `Evidence\` with admin evidence) and the helper's lab folder (session,
@@ -119,7 +136,10 @@ the gate's message and restore the snapshot.
 - Registry writes touch only the existing 64-bit `InstallFolder` value. Its
   original value/type are stored in the protected session. Each case restores
   them in finally, plus an outer recovery finally. Short Core operation leases
-  cover fixture/registry changes; **no lease is held during product launches**.
+  cover fixture/registry changes. The product launch path (`Program.cs`) does not take this lease
+  before its decision. One lease is taken while a product dialog is open: in
+  the changed-trust case, the helper briefly holds it to change the fixture's
+  ACL while the Update question waits, and releases it before you answer.
 - If PowerShell is interrupted, do not launch WinTool. Restore the snapshot,
   or first run the gate copy as administrator with `-Action Run -Phase Recover`,
   both confirmation switches and `-ManifestSha256`. The gate verifies the kit
@@ -142,7 +162,9 @@ No prior RC or helper review constitutes acceptance of this new kit.
 
 ## Reproducible kit creation (build PC, no fixture execution)
 
-Use 64-bit Windows PowerShell 5.1 with `tools/vm/Build-Issue29Kit.ps1` and explicit
+Build from a clean commit: the builder refuses tracked changes, and every
+copied source (helper, readme, fixture source, gate) must hash to the committed
+blob at `HEAD`. Use 64-bit Windows PowerShell 5.1 with `tools/vm/Build-Issue29Kit.ps1` and explicit
 `-CandidateRoot` (the downloaded RC directory with Universal/Plain/MSI children),
 `-BaselineMsi` (published 1.0.4), and fresh `-OutputDirectory`. It hash-checks the
 inputs, extracts Core reflection-only, compiles harmless stubs, copies the

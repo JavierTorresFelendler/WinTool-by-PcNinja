@@ -154,7 +154,7 @@ try {
     Expect-Refusal 'User name with a space' {Get-PhaseArguments 'Prepare' $manifestSha 'clean' 'a b'} 'StandardUserName'
 
     # Real constants: twelve kit files, four shipped product pins, the plain EXE kept out of both.
-    if($script:KitFiles.Count -ne 12 -or $script:ProductPins.Count -ne 4) {throw 'Gate kit list or product pins changed shape.'};$count++
+    if($script:KitFiles.Count -ne 14 -or @($script:KitFiles | Where-Object {$_ -like 'Fixtures/*.exe'}).Count -ne 5 -or $script:ProductPins.Count -ne 4) {throw 'Gate kit list or product pins changed shape.'};$count++
     $helperText=[IO.File]::ReadAllText($helperPath)
     foreach($pin in $script:ProductPins.Values) {if($helperText.IndexOf($pin,[StringComparison]::OrdinalIgnoreCase) -lt 0) {throw ('Helper and gate pins disagree: '+$pin)}};$count++
     if(($script:ProductPins.Values -join '|') -match 'E957696C233A2D6FCA3CBE7465C3D1046D8CA753083088D3A2910DEBA0937530') {throw 'The plain EXE must not be a kit pin.'};$count++

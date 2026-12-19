@@ -40,8 +40,31 @@ function Assert-RootPath([string]$root,[string]$programFiles) {
     if($item.Name -notmatch '^PcNinja-Issue29-[0-9a-f]{32}$' -or $item.Parent.FullName -ine [IO.Path]::GetFullPath($programFiles).TrimEnd('\')) {throw 'Invalid protected lab root.'}
 }
 function Assert-UserProof($proof,[string]$runId,[string]$sid) {
-    if($proof.RunId -cne $runId -or $proof.UserSid -cne $sid -or $proof.IsAdministrator -ne $false -or
+    foreach($field in @('RunId','UserSid','IsAdministrator','TokenHasAdministrators','TokenGroupSids','UnsafeWritable','ProtectedWritable','Result')) {
+        if($null -eq $proof -or $null -eq $proof.PSObject.Properties[$field]) {throw ('Standard-user proof missing field: '+$field)}
+    }
+    if($proof.RunId -cne $runId -or $proof.UserSid -cne $sid -or $proof.IsAdministrator -ne $false -or $proof.TokenHasAdministrators -ne $false -or
+        @($proof.TokenGroupSids).Count -eq 0 -or @($proof.TokenGroupSids | Where-Object {$_ -isnot [string] -or $_ -cnotmatch '^S-1-[0-9]+(-[0-9]+)+$'}).Count -or @($proof.TokenGroupSids) -contains 'S-1-5-32-544' -or
         $proof.UnsafeWritable -ne $true -or $proof.ProtectedWritable -ne $false -or $proof.Result -cne 'PASS') {throw 'Standard-user proof missing or inconsistent.'}
+}
+function Get-TokenGroupSids {
+    # whoami lists every token group, including the deny-only Administrators SID of a UAC-filtered admin.
+    $lines=@(& (Join-Path $env:WINDIR 'System32\whoami.exe') /groups /fo csv /nh)
+    if($LASTEXITCODE -ne 0 -or $lines.Count -eq 0) {throw 'Token group evidence is unavailable; refusing to treat this account as standard.'}
+    $sids=@($lines | ConvertFrom-Csv -Header 'Name','Type','Sid','Attributes' | ForEach-Object {$_.Sid} | Where-Object {$_ -match '^S-1-'})
+    if($sids.Count -eq 0) {throw 'Token group evidence could not be parsed; refusing to treat this account as standard.'}
+    $identity=@([Security.Principal.WindowsIdentity]::GetCurrent().Groups | ForEach-Object {$_.Value})
+    return ,@(@($sids)+@($identity) | Sort-Object -Unique)
+}
+function Get-LaunchInstallers([int]$parentId) {
+    # Only installer activity attributable to this launch: msiexec started by it, or for its extracted MSI.
+    return @(Get-CimInstance Win32_Process -Filter "Name='msiexec.exe'" | Where-Object {
+        $_.ParentProcessId -eq $parentId -or ($null -ne $_.CommandLine -and $_.CommandLine -match 'WinTool-Install-[0-9a-f]{32}')
+    } | Select-Object ProcessId,ParentProcessId,CommandLine)
+}
+function Assert-NoLaunchInstaller([int]$parentId,[string]$label) {
+    $found=@(Get-LaunchInstallers $parentId)
+    if($found.Count) {Save-Json $found (Join-Path $ev ($label+'-installer.json'));throw ($label+': installer activity from this launch.')}
 }
 function Save-Json($value,[string]$path) {ConvertTo-Json -InputObject $value -Depth 10 | Set-Content -LiteralPath $path -Encoding UTF8}
 function Save-Outcome {
@@ -128,10 +151,16 @@ function Set-LabDirectory([string]$path,[Security.Principal.SecurityIdentifier]$
 function Set-AdminOwner([string]$path) {$acl=Get-Acl -LiteralPath $path;$acl.SetOwner($admins);Set-Acl -LiteralPath $path -AclObject $acl}
 function Fixture-Exe([string]$name) {return (Join-Path $session.Root ($name+'\WinTool-by-PcNinja.exe'))}
 function Fixture-Variant([string]$name) {
-    if($name -in @('UnsafeOlder','Changing')) {return 'OLDER'}
-    if($name -in @('UnsafeNewer','ProtectedNewer')) {return 'NEWER'}
-    if($name -in @('UnsafeSame','Failure')) {return 'SAME'}
+    if($name -cin @('UnsafeOlder','Changing')) {return 'OLDER'}
+    if($name -cin @('UnsafeNewer','ProtectedNewer')) {return 'NEWER'}
+    if($name -cin @('UnsafeSame','Failure')) {return 'SAME'}
+    if($name -ceq 'ProtectedInconsistent') {return 'INCONSISTENT'}
+    if($name -ceq 'ProtectedVersionless') {return 'VERSIONLESS'}
     throw 'Unknown fixture name.'
+}
+function Assert-MissingFolder([string]$root) {
+    $folder=Join-Path $root 'Missing'
+    if(-not (Test-Path -LiteralPath $folder -PathType Container) -or @(Get-ChildItem -LiteralPath $folder -Force).Count) {throw 'The Missing fixture folder must exist and stay empty.'}
 }
 function Set-RegisteredFolder([string]$folder) {
     With-Lease {
@@ -191,6 +220,7 @@ function Fixture-Case([string]$name,[string]$arguments,[int]$exit,[string]$instr
         $p=Start-Product $arguments $restart
         if(-not $positive) {Write-Host $instruction;Require-Yes 'Observe that exact message/choice, dismiss it; NO Install/Update/Portable selection.'}
         Assert-Exit $p $exit ($name+' '+$arguments+' restart='+$restart)
+        Assert-NoLaunchInstaller $p.Id ($name+'-'+$arguments.TrimStart('-')+'-'+$restart)
         Wait-Quiet
         $marker=Test-Path -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($exe)) 'executed.marker')
         if($marker -ne $positive) {throw 'Unexpected fixture execution (or expected redirect missing).'}
@@ -263,7 +293,7 @@ try {
         if(-not $user.Enabled) {throw 'The standard account is disabled.'}
         if(@(Get-LocalGroupMember -SID $admins | Where-Object {$_.SID.Value -eq $user.SID.Value}).Count) {throw 'The chosen account is a local administrator.'}
         $runId=[Guid]::NewGuid().ToString('N')
-        $session=[pscustomobject]@{RunId=$runId;Root=(Join-Path $env:ProgramFiles ('PcNinja-Issue29-'+$runId));UserSid=$user.SID.Value;Snapshot=$SnapshotLabel;OriginalFolder=$null;OriginalKind=$null;Status='Preparing';FixtureNames=@('UnsafeOlder','UnsafeSame','UnsafeNewer','ProtectedNewer','Failure','Changing')}
+        $session=[pscustomobject]@{RunId=$runId;Root=(Join-Path $env:ProgramFiles ('PcNinja-Issue29-'+$runId));UserSid=$user.SID.Value;Snapshot=$SnapshotLabel;OriginalFolder=$null;OriginalKind=$null;Status='Preparing';FixtureNames=@('UnsafeOlder','UnsafeSame','UnsafeNewer','ProtectedNewer','Failure','Changing','ProtectedInconsistent','ProtectedVersionless','Missing')}
         With-Lease {Set-LabDirectory $session.Root;Set-LabDirectory (Join-Path $session.Root 'UserEvidence') $user.SID}
         New-Item -ItemType Directory -Path $ev -Force | Out-Null
         Observe-Product 'clean-cancel' '' 0 'Expect the original Install / Portable / Cancel question. Choose CANCEL.'
@@ -271,7 +301,16 @@ try {
         foreach($arguments in @('--portable --json','--portable-chosen --json')) {$p=Start-Product $arguments;Assert-Exit $p 2 $arguments}
         Assert-Hash (Join-Path $kit 'Baseline\WinTool-by-PcNinja.msi') 'dafb39cae766e6bd63b9bd8625fb44c15b6999bc9554a17858f770606f049d3d'
         Run-Msi '/i' (Join-Path $kit 'Baseline\WinTool-by-PcNinja.msi') 'baseline-install'
-        Observe-Product 'older-no' '' 0 'Expect Update 1.0.4 to 1.0.5-rc.2. Choose NO, confirm the installed 1.0.4 window opens, then close it. No installer.'
+        Write-Host 'Expect Update 1.0.4 to 1.0.5-rc.2. Choose NO. The installed 1.0.4 window must open; leave it OPEN. No installer.'
+        $p=Start-Product
+        Require-Yes 'Did you choose NO, and is the installed 1.0.4 window open now, without an installer? Leave it open.'
+        $processes=@(Get-CimInstance Win32_Process -Filter "Name='WinTool-by-PcNinja.exe'" | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine)
+        Save-Json $processes (Join-Path $ev 'older-no-processes.json')
+        if(@($processes | Where-Object {$_.ExecutablePath -ieq $installed}).Count -ne 1 -or (Get-Item -LiteralPath $installed).VersionInfo.FileVersion -cne '1.0.4.9000') {throw 'older-no: the installed 1.0.4 process was not observed (Cancel also exits 0).'}
+        Assert-NoLaunchInstaller $p.Id 'older-no'
+        Read-Host 'Close the installed 1.0.4 window normally, then press Enter' | Out-Null
+        Assert-Exit $p 0 'older-no'
+        Wait-Quiet
         Observe-Product 'older-yes' '' 0 'Expect the SAME update question. Choose YES. Finish the one installer wizard with SCHEDULING DISABLED. Close any app opened at Finish. Do not scan or install Windows updates.'
         Assert-Hash $installed $PlainSha256
         Assert-NoTasks
@@ -284,6 +323,7 @@ try {
             foreach($name in $session.FixtureNames) {
                 $folder=Join-Path $session.Root $name
                 if($name -like 'Unsafe*') {Set-LabDirectory $folder $users} else {Set-LabDirectory $folder}
+                if($name -eq 'Missing') {continue}
                 $variant=Fixture-Variant $name
                 $exe=Fixture-Exe $name
                 Copy-Item -LiteralPath (Join-Path $kit ('Fixtures\'+$variant+'.exe')) -Destination $exe
@@ -311,11 +351,15 @@ try {
         $session=Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         if($session.Root -ine $pointer.Root -or $session.RunId -cne ([IO.Path]::GetFileName($pointer.Root).Substring(16))) {throw 'Session identity mismatch.'}
         foreach($fixture in $session.FixtureNames) {
+            if($fixture -eq 'Missing') {Assert-MissingFolder $session.Root;continue}
             Assert-Hash (Fixture-Exe $fixture) (Get-FileHash -LiteralPath (Join-Path $kit ('Fixtures\'+(Fixture-Variant $fixture)+'.exe'))).Hash
         }
         if($Phase -eq 'StandardUser') {
             $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             if($sid -cne $session.UserSid -or $session.Status -cne 'STANDARD_USER_PENDING') {throw 'Wrong account or phase.'}
+            # Refuse a UAC-filtered or nested administrator before any observation is recorded.
+            $tokenSids=Get-TokenGroupSids
+            if($tokenSids -contains 'S-1-5-32-544') {throw 'This token carries the Administrators SID (also deny-only); use a real standard account.'}
             $ev=Join-Path $session.Root ('UserEvidence\'+[Guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $ev | Out-Null
             Assert-Hash $installed $PlainSha256
@@ -324,7 +368,7 @@ try {
             $unsafe=$false;$protected=$false
             try {$file=[IO.File]::Open((Fixture-Exe 'UnsafeSame'),'Open','ReadWrite','ReadWrite');$file.Dispose();$unsafe=$true} catch [UnauthorizedAccessException] {}
             try {$file=[IO.File]::Open((Fixture-Exe 'ProtectedNewer'),'Open','ReadWrite','ReadWrite');$file.Dispose();$protected=$true} catch [UnauthorizedAccessException] {}
-            $proof=[pscustomobject]@{RunId=$session.RunId;UserSid=$sid;IsAdministrator=(Is-Admin);UnsafeWritable=$unsafe;ProtectedWritable=$protected;Result='PASS'}
+            $proof=[pscustomobject]@{RunId=$session.RunId;UserSid=$sid;IsAdministrator=(Is-Admin);TokenHasAdministrators=($tokenSids -contains 'S-1-5-32-544');TokenGroupSids=$tokenSids;UnsafeWritable=$unsafe;ProtectedWritable=$protected;Result='PASS'}
             Assert-UserProof $proof $session.RunId $session.UserSid
             Save-Json $proof (Join-Path $session.Root 'UserEvidence\standard-user.json')
             $result='STANDARD_USER_PASS'
@@ -346,6 +390,27 @@ try {
             Fixture-Case 'ProtectedNewer' '' 6 'Expect older-copy block on self-update restart intent; dismiss it.' $true
             Fixture-Case 'ProtectedNewer' '' 0 '' $false $true
             Fixture-Case 'Failure' '' 6 'Expect installed-launch failure with path/reason. Dismiss. No installer or portable main window.'
+            # Readable registered EXE with mismatched or absent version data: exit 6 for every launch intent.
+            foreach($name in @('ProtectedInconsistent','ProtectedVersionless')) {
+                Fixture-Case $name '' 6 'Expect the "could not verify the installed version" message with the path. Dismiss it. No chooser, installer or portable window.'
+                foreach($flag in @('--portable','--portable-chosen')) {Fixture-Case $name $flag 6 'Expect the same verification message. Dismiss it. No portable window.'}
+                Fixture-Case $name '' 6 'Expect the same verification message on self-update restart intent. Dismiss it.' $true
+            }
+            # Registered folder without the EXE: the original Install / Portable / Cancel chooser; Cancel exits 0.
+            Wait-Quiet
+            Assert-MissingFolder $session.Root
+            Set-RegisteredFolder (Join-Path $session.Root 'Missing')
+            try {
+                $before=Snapshot-Boundary
+                $p=Start-Product
+                Write-Host 'Expect the original Install / Portable / Cancel question. Choose CANCEL.'
+                Require-Yes 'Did the Install / Portable / Cancel question appear, and did you choose CANCEL?'
+                Assert-Exit $p 0 'missing-file-cancel'
+                Assert-NoLaunchInstaller $p.Id 'missing-file-cancel'
+                Wait-Quiet
+                Assert-MissingFolder $session.Root
+                Assert-Boundary $before
+            } finally {Restore-RegisteredFolder}
             $changing=Fixture-Exe 'Changing'
             Set-RegisteredFolder ([IO.Path]::GetDirectoryName($changing))
             try {

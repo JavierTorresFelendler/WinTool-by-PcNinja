@@ -11,8 +11,8 @@ using System.Reflection;
 [assembly: AssemblyFileVersion("1.0.5.9000")]
 [assembly: AssemblyInformationalVersion("1.0.5")]
 #else
-[assembly: AssemblyFileVersion("1.0.5.3001")]
-[assembly: AssemblyInformationalVersion("1.0.5-rc.1")]
+[assembly: AssemblyFileVersion("1.0.5.3002")]
+[assembly: AssemblyInformationalVersion("1.0.5-rc.2")]
 #endif
 internal static class InstalledStub
 {

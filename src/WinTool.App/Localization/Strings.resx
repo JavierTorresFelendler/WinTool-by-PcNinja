@@ -52,6 +52,8 @@ No: run this copy without installing.
 Cancel: close.</value></data>
   <data name="Startup_InstallFailed" xml:space="preserve"><value>The installer could not start:
 {0}</value></data>
+  <data name="Startup_InvalidInstalledMetadata" xml:space="preserve"><value>WinTool could not verify the installed version. Check the installation before trying again.
+{0}</value></data>
   <data name="Startup_PortableUsage" xml:space="preserve"><value>Use --portable on its own, without other arguments.</value></data>
   <data name="Startup_UpdateInstalled" xml:space="preserve"><value>Update WinTool from {0} to {1}?
 

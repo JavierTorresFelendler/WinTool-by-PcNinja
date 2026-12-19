@@ -9,7 +9,7 @@ namespace WinTool.Core.Tests
         private static UniversalLaunchFacts Facts(string installed = null, bool trusted = true, bool portable = false) =>
             new UniversalLaunchFacts
             {
-                HasInstaller = true, CurrentVersion = AppVersion.Parse("1.0.4-rc.1").FileVersion,
+                HasInstaller = true, CurrentVersion = AppVersion.Parse("1.0.5-rc.2").FileVersion,
                 InstalledVersion = installed == null ? null : AppVersion.Parse(installed).FileVersion,
                 InstalledProtected = trusted, PortableIntent = portable
             };
@@ -17,22 +17,22 @@ namespace WinTool.Core.Tests
         [Theory]
         [InlineData(null, true, false, UniversalLaunch.AskInstall)]
         [InlineData(null, false, true, UniversalLaunch.RunCurrent)]
-        [InlineData("1.0.3", true, false, UniversalLaunch.AskUpdate)]
-        [InlineData("1.0.4-rc.1", true, false, UniversalLaunch.OpenInstalled)]
-        [InlineData("1.0.4", true, false, UniversalLaunch.OpenInstalled)]
-        [InlineData("1.0.3", false, false, UniversalLaunch.AskUnprotected)]
-        [InlineData("1.0.4-rc.1", false, false, UniversalLaunch.AskUnprotected)]
-        [InlineData("1.0.4", false, false, UniversalLaunch.BlockOlder)]
-        [InlineData("1.0.4", true, true, UniversalLaunch.BlockOlder)]
-        [InlineData("1.0.4", false, true, UniversalLaunch.BlockOlder)]
-        [InlineData("1.0.3", true, true, UniversalLaunch.RunCurrent)]
-        [InlineData("1.0.4-rc.1", false, true, UniversalLaunch.RunCurrent)]
+        [InlineData("1.0.4", true, false, UniversalLaunch.AskUpdate)]
+        [InlineData("1.0.5-rc.2", true, false, UniversalLaunch.OpenInstalled)]
+        [InlineData("1.0.5", true, false, UniversalLaunch.OpenInstalled)]
+        [InlineData("1.0.4", false, false, UniversalLaunch.AskUnprotected)]
+        [InlineData("1.0.5-rc.2", false, false, UniversalLaunch.AskUnprotected)]
+        [InlineData("1.0.5", false, false, UniversalLaunch.BlockOlder)]
+        [InlineData("1.0.5", true, true, UniversalLaunch.BlockOlder)]
+        [InlineData("1.0.5", false, true, UniversalLaunch.BlockOlder)]
+        [InlineData("1.0.4", true, true, UniversalLaunch.RunCurrent)]
+        [InlineData("1.0.5-rc.2", false, true, UniversalLaunch.RunCurrent)]
         public void Launch_table(string installed, bool trusted, bool portable, UniversalLaunch expected) =>
             Assert.Equal(expected, UniversalLaunchPolicy.Decide(Facts(installed, trusted, portable)));
 
         [Theory]
-        [InlineData("1.0.4", true)]
-        [InlineData("1.0.4", false)]
+        [InlineData("1.0.5", true)]
+        [InlineData("1.0.5", false)]
         [InlineData(null, false)]
         public void Plain_builds_ignore_universal_policy(string installed, bool trusted)
         {
@@ -44,7 +44,7 @@ namespace WinTool.Core.Tests
         [Fact]
         public void Installed_self_runs_without_asking_even_in_a_custom_folder()
         {
-            var facts = Facts("1.0.4-rc.1", false);
+            var facts = Facts("1.0.5-rc.2", false);
             facts.IsInstalledSelf = true;
             Assert.Equal(UniversalLaunch.RunCurrent, UniversalLaunchPolicy.Decide(facts));
         }
@@ -52,7 +52,7 @@ namespace WinTool.Core.Tests
         [Fact]
         public void Managed_worker_is_not_a_version_fence_bypass()
         {
-            var facts = Facts("1.0.4", false);
+            var facts = Facts("1.0.5", false);
             facts.IsProtectedWorker = true;
             Assert.Equal(UniversalLaunch.BlockOlder, UniversalLaunchPolicy.Decide(facts));
             facts.InstalledVersion = null;
@@ -65,9 +65,9 @@ namespace WinTool.Core.Tests
         public void Both_markers_are_intent_only_and_require_fresh_elevated_facts(string flag)
         {
             Assert.Equal(StartupArguments.PortableGui, UniversalLaunchPolicy.Classify(new[] { flag }, true));
-            var beforeUac = Facts("1.0.3", true, true);
+            var beforeUac = Facts("1.0.4", true, true);
             Assert.Equal(UniversalLaunch.RunCurrent, UniversalLaunchPolicy.Decide(beforeUac));
-            var afterUac = Facts("1.0.4", true, true);
+            var afterUac = Facts("1.0.5", true, true);
             Assert.Equal(UniversalLaunch.BlockOlder, UniversalLaunchPolicy.Decide(afterUac));
         }
 
@@ -100,15 +100,15 @@ namespace WinTool.Core.Tests
         [InlineData(null, true, LaunchAnswer.Yes, LaunchAction.Install)]
         [InlineData(null, true, LaunchAnswer.No, LaunchAction.RunCurrent)]
         [InlineData(null, true, LaunchAnswer.Cancel, LaunchAction.Stop)]
-        [InlineData("1.0.3", true, LaunchAnswer.Yes, LaunchAction.Install)]
-        [InlineData("1.0.3", true, LaunchAnswer.No, LaunchAction.OpenInstalled)]
-        [InlineData("1.0.3", true, LaunchAnswer.Cancel, LaunchAction.Stop)]
-        [InlineData("1.0.3", false, LaunchAnswer.Yes, LaunchAction.Install)]
-        [InlineData("1.0.3", false, LaunchAnswer.No, LaunchAction.RunCurrent)]
-        [InlineData("1.0.4-rc.1", false, LaunchAnswer.Yes, LaunchAction.Stop)]
-        [InlineData("1.0.4-rc.1", false, LaunchAnswer.No, LaunchAction.RunCurrent)]
-        [InlineData("1.0.4", false, LaunchAnswer.Yes, LaunchAction.Stop)]
-        [InlineData("1.0.4", false, LaunchAnswer.No, LaunchAction.Stop)]
+        [InlineData("1.0.4", true, LaunchAnswer.Yes, LaunchAction.Install)]
+        [InlineData("1.0.4", true, LaunchAnswer.No, LaunchAction.OpenInstalled)]
+        [InlineData("1.0.4", true, LaunchAnswer.Cancel, LaunchAction.Stop)]
+        [InlineData("1.0.4", false, LaunchAnswer.Yes, LaunchAction.Install)]
+        [InlineData("1.0.4", false, LaunchAnswer.No, LaunchAction.RunCurrent)]
+        [InlineData("1.0.5-rc.2", false, LaunchAnswer.Yes, LaunchAction.Stop)]
+        [InlineData("1.0.5-rc.2", false, LaunchAnswer.No, LaunchAction.RunCurrent)]
+        [InlineData("1.0.5", false, LaunchAnswer.Yes, LaunchAction.Stop)]
+        [InlineData("1.0.5", false, LaunchAnswer.No, LaunchAction.Stop)]
         public void Answer_table_never_opens_unprotected_or_installs_without_valid_consent(
             string installed, bool trusted, LaunchAnswer answer, LaunchAction expected) =>
             Assert.Equal(expected, UniversalLaunchPolicy.Resolve(Facts(installed, trusted), answer));
@@ -116,9 +116,9 @@ namespace WinTool.Core.Tests
         [Fact]
         public void Replaced_install_cannot_silently_downgrade()
         {
-            var facts = Facts("1.0.3");
+            var facts = Facts("1.0.4");
             Assert.True(UniversalLaunchPolicy.CanInstall(facts));
-            facts.InstalledVersion = AppVersion.Parse("1.0.4").FileVersion;
+            facts.InstalledVersion = AppVersion.Parse("1.0.5").FileVersion;
             Assert.False(UniversalLaunchPolicy.CanInstall(facts));
         }
 
@@ -128,20 +128,34 @@ namespace WinTool.Core.Tests
         [InlineData(LaunchAnswer.Cancel)]
         public void Automatic_redirection_never_resolves_to_an_installer(LaunchAnswer answer)
         {
-            Assert.Equal(LaunchAction.OpenInstalled, UniversalLaunchPolicy.Resolve(Facts("1.0.4-rc.1"), answer));
-            Assert.Equal(LaunchAction.OpenInstalled, UniversalLaunchPolicy.Resolve(Facts("1.0.4"), answer));
+            Assert.Equal(LaunchAction.OpenInstalled, UniversalLaunchPolicy.Resolve(Facts("1.0.5-rc.2"), answer));
+            Assert.Equal(LaunchAction.OpenInstalled, UniversalLaunchPolicy.Resolve(Facts("1.0.5"), answer));
         }
 
         [Fact]
         public void Unknown_current_version_does_not_run_against_known_newer_data()
         {
-            var facts = Facts("1.0.3", true, true);
+            var facts = Facts("1.0.4", true, true);
             facts.CurrentVersion = null;
             Assert.Equal(UniversalLaunch.BlockOlder, UniversalLaunchPolicy.Decide(facts));
             Assert.False(UniversalLaunchPolicy.CanInstall(facts));
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Invalid_version_on_present_executable_cannot_authorize_portable_or_install(bool portable)
+        {
+            var facts = Facts(null, true, portable);
+            facts.InvalidInstalledMetadata = true;
+            Assert.Equal(UniversalLaunch.BlockInvalidMetadata, UniversalLaunchPolicy.Decide(facts));
+            Assert.False(UniversalLaunchPolicy.CanInstall(facts));
+            Assert.Equal(LaunchAction.Stop, UniversalLaunchPolicy.Resolve(facts, LaunchAnswer.Yes));
+            Assert.Equal(LaunchAction.Stop, UniversalLaunchPolicy.Resolve(facts, LaunchAnswer.No));
+        }
+
+        [Theory]
+        [InlineData("1.0.5-rc.2+commit", "1.0.5.3002", "1.0.5-rc.2")]
         [InlineData("1.0.3+commit", "1.0.3.9000", "1.0.3")]
         [InlineData("1.0.4-rc.1+commit", "1.0.4.3001", "1.0.4-rc.1")]
         [InlineData("1.0.4+9f3a31c", "1.0.4.9000", "1.0.4")]

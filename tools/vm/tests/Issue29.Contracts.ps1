@@ -45,8 +45,8 @@ foreach($variant in @('OLDER','SAME','NEWER')) {
     & $compiler /nologo /target:winexe /optimize+ ('/define:'+$variant) ('/out:'+$exe) $source
     if($LASTEXITCODE -ne 0) {throw 'Fixture metadata contract compilation failed.'}
     $version=(Get-Item -LiteralPath $exe).VersionInfo
-    $expected=if($variant -eq 'OLDER') {'1.0.4.9000'} elseif($variant -eq 'NEWER') {'1.0.5.9000'} else {'1.0.5.3001'}
-    $product=if($variant -eq 'OLDER') {'1.0.4'} elseif($variant -eq 'NEWER') {'1.0.5'} else {'1.0.5-rc.1'}
+    $expected=if($variant -eq 'OLDER') {'1.0.4.9000'} elseif($variant -eq 'NEWER') {'1.0.5.9000'} else {'1.0.5.3002'}
+    $product=if($variant -eq 'OLDER') {'1.0.4'} elseif($variant -eq 'NEWER') {'1.0.5'} else {'1.0.5-rc.2'}
     if($version.FileVersion -cne $expected -or $version.ProductVersion -cne $product -or $version.ProductName -notlike '*TEST FIXTURE*') {throw 'Mislabelled fixture PE metadata.'};$count++
 }
 if(@(Get-ChildItem -LiteralPath $temp -Filter 'executed.marker' -File).Count) {throw 'Fixture was executed during metadata tests.'}

@@ -50,7 +50,7 @@ namespace WinTool.App
             if (arguments == StartupArguments.UsageError)
             {
                 AppLog.Current.Warn("App", "Portable GUI flags must be used alone.");
-                Loc.Instance.SetLanguage(LanguageResolver.Resolve(null, null, CultureInfo.CurrentUICulture.Name, Loc.PseudoAllowed));
+                Loc.Instance.SetLanguage(LanguageResolver.Resolve(new SettingsStore(SettingsStore.DefaultPath).Load().Language, InstallDefault("Language"), CultureInfo.CurrentUICulture.Name, Loc.PseudoAllowed));
                 CommandLine.ReportPortableUsage();
                 return ExitUsage;
             }
@@ -120,6 +120,7 @@ namespace WinTool.App
                 if (hasInstaller)
                 {
                     var fresh = ReadLaunchFacts(true);
+                    if (fresh.Facts.InvalidInstalledMetadata) return ShowInvalidMetadata(fresh);
                     if (UniversalLaunchPolicy.Decide(fresh.Facts) == UniversalLaunch.BlockOlder) return ShowOlderBlocked(fresh);
                 }
 
@@ -195,6 +196,7 @@ namespace WinTool.App
             var observed = ReadLaunchFacts(portableIntent);
             var decision = UniversalLaunchPolicy.Decide(observed.Facts);
             AppLog.Current.Info("App", "Universal launch decision: " + decision + ".");
+            if (decision == UniversalLaunch.BlockInvalidMetadata) return ShowInvalidMetadata(observed);
             if (decision == UniversalLaunch.BlockOlder) return ShowOlderBlocked(observed);
 
             var answer = LaunchAnswer.Cancel;
@@ -220,6 +222,7 @@ namespace WinTool.App
             {
                 // A dialog/marker is intent only. A registry/version change can still block this copy.
                 var fresh = ReadLaunchFacts(true);
+                if (fresh.Facts.InvalidInstalledMetadata) return ShowInvalidMetadata(fresh);
                 if (UniversalLaunchPolicy.Decide(fresh.Facts) == UniversalLaunch.BlockOlder) return ShowOlderBlocked(fresh);
                 return null;
             }
@@ -253,7 +256,7 @@ namespace WinTool.App
                 return ExitLaunchFailed;
             }
             try { EmbeddedInstaller.StartInstall(); return ExitOk; }
-            catch (Exception ex) when (ex is System.IO.IOException || ex is InvalidOperationException || ex is Win32Exception || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is System.IO.InvalidDataException || ex is System.IO.IOException || ex is InvalidOperationException || ex is Win32Exception || ex is UnauthorizedAccessException)
             {
                 AppLog.Current.Error("App", "The embedded installer could not start.", ex);
                 ShowMessage(Loc.Instance.Format("Startup_InstallFailed", ex.Message), MessageBoxImage.Error);
@@ -286,17 +289,28 @@ namespace WinTool.App
                 var info = FileVersionInfo.GetVersionInfo(path);
                 AppVersion version;
                 if (!InstalledCopy.TryReadVersion(info.ProductVersion, info.FileVersion, out version))
-                    throw new InvalidOperationException("Installed version metadata is missing or inconsistent.");
+                {
+                    result.Path = path;
+                    result.Facts.InvalidInstalledMetadata = true;
+                    AppLog.Current.Warn("App", "Registered EXE has missing or inconsistent version metadata. Universal launch refused.");
+                    return result;
+                }
                 result.Path = path;
                 result.Version = version;
                 result.Facts.InstalledVersion = version.FileVersion;
                 result.Facts.InstalledProtected = ProtectedMachineData.IsProtectedExecutable(path);
             }
-            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException || ex is InvalidOperationException || ex is System.Security.SecurityException)
+            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException || ex is InvalidOperationException || ex is System.Security.SecurityException || ex is Win32Exception)
             {
-                AppLog.Current.Warn("App", "Could not check registered installed copy: " + ex.Message);
+                AppLog.Current.Warn("App", "Could not check registered installed copy (" + ex.GetType().Name + "): " + ex.Message);
             }
             return result;
+        }
+
+        private static int ShowInvalidMetadata(LaunchObservation observed)
+        {
+            ShowMessage(Loc.Instance.Format("Startup_InvalidInstalledMetadata", observed.Path), MessageBoxImage.Warning);
+            return ExitLaunchFailed;
         }
 
         private static int ShowOlderBlocked(LaunchObservation observed)

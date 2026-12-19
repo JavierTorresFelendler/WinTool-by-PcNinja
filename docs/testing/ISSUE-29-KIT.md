@@ -1,7 +1,7 @@
 # Issue #29 launch kit: review before VM execution
 
-The product is 1.0.5-rc.1 at 4d282c5e8e46960e44c3a859867892f143c12bd0
-from [CI run 50533873848](https://github.com/JavierTorresFelendler/WinTool-by-PcNinja/actions/runs/50533873848).
+The product is 1.0.5-rc.2 at 77d6465ae10fc374ff1d3c4cbec6a78a60f0d81b
+from [CI run 50534722449](https://github.com/JavierTorresFelendler/WinTool-by-PcNinja/actions/runs/50534722449).
 The baseline is the public 1.0.4 MSI. No GitHub sign-in is needed inside the VM.
 Review the exact product and helper commits independently and verify the
 separately supplied archive hash before running. No merge, tag or release. Use one disposable Windows client VM, clean snapshot,
@@ -61,7 +61,7 @@ explicit application MSI install/update/uninstall is intended.
 
 - Test stubs have conspicuous TEST FIXTURE assembly metadata and only write
   `executed.marker` next to themselves; they do not run WinTool operations.
-  The three versions are 1.0.4, 1.0.5-rc.1 and 1.0.5. Compilation and kit
+  The three versions are 1.0.4, 1.0.5-rc.2 and 1.0.5. Compilation and kit
   creation never invoke their entry points.
 - A fresh GUID directory directly under Program Files holds the session and
   stubs. Administrators/SYSTEM own it; Users read it. Only unsafe subfolders

@@ -193,13 +193,13 @@ foreach($line in Get-Content -LiteralPath (Join-Path $kit 'SHA256SUMS.txt')) {
 }
 $universal=Join-Path $kit 'Candidate\WinTool-by-PcNinja.exe'
 $msi=Join-Path $kit 'Candidate\WinTool-by-PcNinja.msi'
-Assert-Hash $universal '40b2b322117b05a476a6e4b5d3732e7713f9fd2ed6797f6bdc7f8b80024c1fcd'
-Assert-Hash $msi '38d24d23d6288c769aef087a8b5793542d0cb762913b5200094807eb059f5d5d'
+Assert-Hash $universal '42eacb2d2a553161f0d7f65b3f9c6be601581698bb591e70b51b008d3a1bf18e'
+Assert-Hash $msi 'c19923d1a177358e0bd4df32214eb7771b0908c47d1fd9e6c8d558d08c8eebfe'
 $candidate=Get-Content -LiteralPath (Join-Path $kit 'Candidate.json') -Raw | ConvertFrom-Json
-if($candidate.Run -ne 50533873848 -or $candidate.ProductHead -cne '4d282c5e8e46960e44c3a859867892f143c12bd0' -or $candidate.Version -cne '1.0.5-rc.1') {throw 'Wrong product pin.'}
+if($candidate.Run -ne 50534722449 -or $candidate.ProductHead -cne '77d6465ae10fc374ff1d3c4cbec6a78a60f0d81b' -or $candidate.Version -cne '1.0.5-rc.2') {throw 'Wrong product pin.'}
 # Load only the exact Core assembly from the reviewed universal binary.
 $library=Join-Path $kit 'Library\WinTool.Core.dll'
-Assert-Hash $library 'c9b032aa3ff24fddfca1ffdcfad21a3ed9c730816738f9aff2dfdf049c810da4'
+Assert-Hash $library 'c3b28e2ebddfd6c4928da8026f8281f8491272eb5a01a282e236cbe028e09d9f'
 Add-Type -Path $library
 $admins=New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
 $system=New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
@@ -239,7 +239,7 @@ try {
         foreach($arguments in @('--portable --json','--portable-chosen --json')) {$p=Start-Product $arguments;Assert-Exit $p 2 $arguments}
         Assert-Hash (Join-Path $kit 'Baseline\WinTool-by-PcNinja.msi') 'dafb39cae766e6bd63b9bd8625fb44c15b6999bc9554a17858f770606f049d3d'
         Run-Msi '/i' (Join-Path $kit 'Baseline\WinTool-by-PcNinja.msi') 'baseline-install'
-        Observe-Product 'older-no' '' 0 'Expect Update 1.0.4 to 1.0.5-rc.1. Choose NO, confirm the installed 1.0.4 window opens, then close it. No installer.'
+        Observe-Product 'older-no' '' 0 'Expect Update 1.0.4 to 1.0.5-rc.2. Choose NO, confirm the installed 1.0.4 window opens, then close it. No installer.'
         Observe-Product 'older-yes' '' 0 'Expect the SAME update question. Choose YES. Finish the one installer wizard with SCHEDULING DISABLED. Close any app opened at Finish. Do not scan or install Windows updates.'
         Assert-Hash $installed $candidate.PlainSha256
         Assert-NoTasks

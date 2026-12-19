@@ -167,6 +167,10 @@ try {
     $match=[regex]::Match($readme,'<!-- issue29-bootstrap:start -->\s*```powershell\r?\n(?<code>.*?)\r?\n\s*```\s*<!-- issue29-bootstrap:end -->','Singleline')
     if(-not $match.Success) {throw 'Reviewed bootstrap block not found in ISSUE-29-KIT.md.'}
     $bootstrap=$match.Groups['code'].Value
+    # Windows recomputes %ProgramFiles% for every new process, so the one Program Files lookup is the only
+    # text the test replaces; everything else runs exactly as reviewed.
+    $lookup="`$programFiles=[Environment]::GetFolderPath('ProgramFiles')"
+    if(([regex]::Matches($bootstrap,[regex]::Escape($lookup))).Count -ne 1 -or $bootstrap -match '\$env:ProgramFiles') {throw 'The bootstrap must look up Program Files exactly once.'}
     $bootPF=Join-Path $base 'BootProgramFiles';New-Item -ItemType Directory -Path $bootPF | Out-Null
     $work=Join-Path $base 'Delivered';New-Item -ItemType Directory -Path $work | Out-Null
     $standIn="Set-Content -LiteralPath `$env:ISSUE29_BOOT_MARKER -Value (@(`$PSCommandPath)+@(`$args)) -Encoding ASCII`r`nexit 0`r`n"
@@ -177,12 +181,11 @@ try {
     $marker=Join-Path $base 'boot-marker.txt'
     function Invoke-Bootstrap([string]$digest) {
         $file=Join-Path $base ('bootstrap-'+[Guid]::NewGuid().ToString('N')+'.ps1')
-        [IO.File]::WriteAllText($file,$bootstrap.Replace('<GateSha256>',$digest).Replace('<ZipSha256>',('A'*64)).Replace('<ManifestSha256>',$manifestSha),[Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText($file,$bootstrap.Replace($lookup,"`$programFiles='"+$bootPF+"'").Replace('<GateSha256>',$digest).Replace('<ZipSha256>',('A'*64)).Replace('<ManifestSha256>',$manifestSha),[Text.Encoding]::ASCII)
         $info=New-Object Diagnostics.ProcessStartInfo((Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'))
         $info.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+$file+'"'
         $info.UseShellExecute=$false;$info.WorkingDirectory=$work
         $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
-        $info.EnvironmentVariables['ProgramFiles']=$bootPF
         $info.EnvironmentVariables['ISSUE29_BOOT_MARKER']=$marker
         $process=[Diagnostics.Process]::Start($info)
         try {$text=$process.StandardOutput.ReadToEnd()+$process.StandardError.ReadToEnd();$process.WaitForExit();return [pscustomobject]@{Code=$process.ExitCode;Text=$text}} finally {$process.Dispose()}

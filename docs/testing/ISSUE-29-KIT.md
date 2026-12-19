@@ -40,7 +40,8 @@ directly: only the bootstrap below starts it, after checking its digest.
       $acl=New-Object Security.AccessControl.DirectorySecurity
       $acl.SetOwner([Security.Principal.SecurityIdentifier]'S-1-5-32-544'); $acl.SetAccessRuleProtection($true,$false)
       foreach($sid in 'S-1-5-32-544','S-1-5-18') {$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule([Security.Principal.SecurityIdentifier]$sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}
-      $boot=Join-Path $env:ProgramFiles ('PcNinja-Issue29-Boot-'+[Guid]::NewGuid().ToString('N'))
+      $programFiles=[Environment]::GetFolderPath('ProgramFiles')
+      $boot=Join-Path $programFiles ('PcNinja-Issue29-Boot-'+[Guid]::NewGuid().ToString('N'))
       [void][IO.Directory]::CreateDirectory($boot,$acl)
       $gate=Join-Path $boot 'Issue29-Gate.ps1'
       $out=New-Object IO.FileStream($gate,'CreateNew','Write','None'); try {$out.Write($bytes,0,$bytes.Length)} finally {$out.Dispose()}

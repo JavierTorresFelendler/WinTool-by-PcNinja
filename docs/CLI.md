@@ -19,7 +19,7 @@ Start-Process .\WinTool-by-PcNinja.exe -ArgumentList 'update','run' -Wait -NoNew
 
 Scheduled tasks and the MSI always wait.
 
-## Universal EXE GUI launch (D-039, planned for 1.0.5)
+## Universal EXE GUI launch (D-039, version 1.0.5)
 
 With an embedded MSI, a manual launch opens a protected registered installation
 of the same or a newer version without a question. An older protected install

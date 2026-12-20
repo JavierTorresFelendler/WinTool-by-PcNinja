@@ -12,7 +12,7 @@ public sealed record UpgradeAttempt(DateTimeOffset StartedUtc, string SourceRoot
 
 public static class UpgradeHistory
 {
-    private static string StatePath => Path.Combine(AppLog.Folder, "Last-Upgrade.json");
+    private const string StateFile = "Last-Upgrade.json";
 
     internal static UpgradeAttempt Begin(MountedSource source, InstallationImage image)
     {
@@ -34,13 +34,17 @@ public static class UpgradeHistory
         { AppLog.Error($"Could not record Setup exit status: {ex}"); }
     }
 
-    public static UpgradeAttempt? ReadStatus()
+    // A dashboard refresh must not create the Upgrade directory or compete for the machine lock.
+    public static UpgradeAttempt? ReadStatus() => ReadStatusFrom(AppLog.FolderPath);
+
+    internal static UpgradeAttempt? ReadStatusFrom(string folder)
     {
         try
         {
-            if (!File.Exists(StatePath)) return null;
-            var text = WinTool.Core.Security.ProtectedMachineData.IsMachinePath(StatePath)
-                ? WinTool.Core.Security.ProtectedMachineData.ReadProtectedFile(StatePath) : File.ReadAllText(StatePath);
+            var path = Path.Combine(folder, StateFile);
+            if (!File.Exists(path)) return null;
+            var text = WinTool.Core.Security.ProtectedMachineData.IsMachinePath(path)
+                ? WinTool.Core.Security.ProtectedMachineData.ReadProtectedFile(path) : File.ReadAllText(path);
             var attempt = JsonData.Deserialize<UpgradeAttempt>(text);
             if (attempt is null) return null;
             if (attempt.State == "LegacyStateUnconfirmed") return attempt;
@@ -71,8 +75,9 @@ public static class UpgradeHistory
 
     private static void Save(UpgradeAttempt attempt)
     {
-        Directory.CreateDirectory(AppLog.Folder);
-        WinTool.Core.IO.AtomicFile.WriteAllText(StatePath, JsonData.Serialize(attempt));
+        var folder = AppLog.Folder;
+        Directory.CreateDirectory(folder);
+        WinTool.Core.IO.AtomicFile.WriteAllText(Path.Combine(folder, StateFile), JsonData.Serialize(attempt));
         AppLog.Info($"Upgrade state: {attempt.State}. Target build: {attempt.TargetBuild}; image: {attempt.ImageIndex}.");
     }
 

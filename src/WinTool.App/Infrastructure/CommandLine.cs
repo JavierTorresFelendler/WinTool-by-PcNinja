@@ -101,6 +101,12 @@ namespace WinTool.App.Infrastructure
             }
         }
 
+        internal static void ReportPortableUsage()
+        {
+            AttachParentConsole();
+            Console.Error.WriteLine(Localization.Loc.Instance["Startup_PortableUsage"]);
+        }
+
         private static void WriteUsage(TextWriter writer)
         {
             writer.WriteLine(ProductInfo.Name + " " + ProductInfo.Version);
